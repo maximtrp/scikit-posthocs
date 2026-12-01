@@ -261,7 +261,7 @@ def test_osrt(
         x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
 
     x.sort_values(by=[_group_col], ascending=True, inplace=True)
-    groups = np.unique(x[_group_col])
+    groups = x[_group_col].unique()
     x_grouped = x.groupby(_group_col, observed=True)[_val_col]
 
     xi = x_grouped.mean()
@@ -276,16 +276,10 @@ def test_osrt(
     def compare(i, j):
         dif = xi.loc[groups[j]] - xi.loc[groups[i]]
         A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / ni[groups[j]] + 1.0 / ni[groups[i]])
-        qval = np.abs(dif) / A
+        qval = dif / A
         return qval
 
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(i, j)
-
-    stat = np.max(vs)
+    stat = max(compare(i, j) for i, j in it.combinations(range(k), 2))
     pval = ss.studentized_range.sf(stat, k, df)
     return pval, stat, df
 
