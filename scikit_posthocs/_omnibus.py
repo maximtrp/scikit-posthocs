@@ -876,8 +876,14 @@ def test_median(
 
     grand_median = x[_val_col].median()
     x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    n_gt = x[_val_col].gt(grand_median).groupby(x[_group_col], observed=True).sum().to_numpy()
-    n_total = x_grouped.count().to_numpy()
+    n_gt = (
+        x[_val_col]
+        .gt(grand_median)
+        .groupby(x[_group_col], observed=True)
+        .sum()
+        .to_numpy(dtype=np.int64)
+    )
+    n_total = x_grouped.count().to_numpy(dtype=np.int64)
     n_le = n_total - n_gt
 
     table = np.column_stack([n_gt, n_le])
