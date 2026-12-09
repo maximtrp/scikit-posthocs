@@ -49,11 +49,6 @@ def test_tukey_categorical_group_order_matches_scipy(ordered, sort, repeated_ind
     pd.testing.assert_frame_equal(data, original)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, KeyError),
-    reason="Rank helpers overwrite the user-specified grouping column with temporary scores",
-)
 @pytest.mark.parametrize(
     ("function", "group_col"),
     [
