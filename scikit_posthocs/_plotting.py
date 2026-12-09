@@ -43,10 +43,8 @@ def sign_array(p_values: Union[List, np.ndarray, DataFrame], alpha: float = 0.05
            [ 1., -1.,  0.],
            [ 1.,  0., -1.]])
     """
-    sig_array = np.array(p_values, dtype=float)
-    sig_array[sig_array == 0] = 1e-10
-    sig_array[sig_array > alpha] = 0
-    sig_array[(sig_array < alpha) & (sig_array > 0)] = 1
+    p_array = np.asarray(p_values, dtype=float)
+    sig_array = np.where(np.isnan(p_array), np.nan, p_array < alpha)
     np.fill_diagonal(sig_array, -1)
 
     return sig_array
@@ -92,7 +90,7 @@ def sign_table(
 
     pv = DataFrame(p_values, copy=True) if not isinstance(p_values, DataFrame) else p_values.copy()
 
-    ns = pv > 0.05
+    ns = pv >= 0.05
     three = (pv < 0.001) & (pv >= 0)
     two = (pv < 0.01) & (pv >= 0.001)
     one = (pv < 0.05) & (pv >= 0.01)

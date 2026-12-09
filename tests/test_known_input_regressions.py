@@ -49,11 +49,6 @@ def test_tukey_categorical_group_order_matches_scipy(ordered, sort, repeated_ind
     pd.testing.assert_frame_equal(data, original)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=(AssertionError, KeyError),
-    reason="Rank helpers overwrite the user-specified grouping column with temporary scores",
-)
 @pytest.mark.parametrize(
     ("function", "group_col"),
     [
@@ -162,11 +157,6 @@ def test_durbin_nullable_nonpositional_blocks_match_rank_reference():
     np.testing.assert_allclose(actual, expected)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sign_array leaves p==alpha unclassified and replaces zero by a fixed 1e-10",
-)
 @pytest.mark.parametrize("alpha", [0.05, 1e-12])
 def test_sign_array_thresholds_return_only_documented_codes(alpha):
     values = np.array([[1, alpha, 0], [alpha, 1, alpha / 2], [0, alpha / 2, 1]])
@@ -178,11 +168,6 @@ def test_sign_array_thresholds_return_only_documented_codes(alpha):
     np.testing.assert_array_equal(actual, expected)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="sign_table leaves p==0.05 as a numeric string instead of nonsignificant",
-)
 def test_sign_table_classifies_exact_significance_boundaries():
     values = np.array([[1, 0.05, 0.01], [0.05, 1, 0.001], [0.01, 0.001, 1]])
 

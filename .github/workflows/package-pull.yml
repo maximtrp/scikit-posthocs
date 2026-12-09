@@ -46,3 +46,4 @@ jobs:
     - name: Testing full suite with pandas 1.5
       run: |
         pytest .
+
