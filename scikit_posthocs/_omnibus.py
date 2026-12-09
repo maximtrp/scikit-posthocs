@@ -6,7 +6,7 @@ import itertools as it
 import numpy as np
 from numpy.typing import ArrayLike
 import scipy.stats as ss
-from pandas import DataFrame, Categorical, Series
+from pandas import DataFrame, Categorical, Series, unique
 from scikit_posthocs._posthocs import (
     __complete_block_matrix,
     __convert_to_df,
@@ -15,6 +15,14 @@ from scikit_posthocs._posthocs import (
     __durbin_design_counts,
     __validate_n_permutations,
 )
+
+
+def _order_by_appearance(labels: Series, categories: Optional[ArrayLike] = None) -> Categorical:
+    # Plain labels: rebuilding a categorical keeps its old category order.
+    values = labels.to_numpy(dtype=object)
+    return Categorical(
+        values, categories=unique(values) if categories is None else categories, ordered=True
+    )
 
 
 def test_mackwolfe(
@@ -64,7 +72,8 @@ def test_mackwolfe(
         ``p`` is None.
 
     sort : bool = False
-        If ``True``, sort data by block and group columns.
+        If ``True``, sort data by group column (category order for a categorical
+        column) instead of preserving the order in which groups appear.
 
     Returns
     -------
@@ -101,7 +110,7 @@ def test_mackwolfe(
     x = x.dropna(subset=[_val_col, _group_col])
 
     if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
+        x[_group_col] = _order_by_appearance(x[_group_col])
     x.sort_values(by=[_group_col], ascending=True, inplace=True)
 
     k = x[_group_col].unique().size
@@ -206,30 +215,43 @@ def test_osrt(
     val_col: Optional[str] = None,
     group_col: Optional[str] = None,
     sort: bool = False,
+    alternative: str = "greater",
 ) -> tuple[float, float, int]:
     """Hayter's one-sided studentised range test (OSRT)
 
     Tests a hypothesis against an ordered alternative for normal data with
-    equal variances [1]_.
+    equal variances [1]_. The null hypothesis, H\\ :sub:`0`: mu_1 = mu_2 =
+    ... = mu_k, is tested against H\\ :sub:`A`: mu_1 <= mu_2 <= ... <= mu_k
+    (at least one inequality strict) for ``alternative="greater"``, or
+    against the reversed order for ``alternative="less"``.
 
     Parameters
     ----------
     data : Union[List, numpy.ndarray, DataFrame]
         An array, any object exposing the array interface or a pandas
-        DataFrame with data values.
+        DataFrame with data values. Groups must be given in the a priori
+        hypothesized order.
 
     val_col : str = None
         Name of a DataFrame column that contains dependent variable values
         (test or response variable). Values should have a non-nominal scale.
-        Must be specified if ``a`` is a pandas DataFrame object.
+        Must be specified if ``data`` is a pandas DataFrame object.
 
     group_col : str = None
         Name of a DataFrame column that contains independent variable values
-        (grouping or predictor variable). Values should have a nominal scale
-        (categorical). Must be specified if `a` is a pandas DataFrame object.
+        (grouping or predictor variable). Groups are ordered as they first
+        appear in the data unless ``sort`` is True. Must be specified if
+        ``data`` is a pandas DataFrame object.
 
     sort : bool = False
-        If True, sort data by block and group columns.
+        If True, order groups by sorting ``group_col`` values (category
+        order for a categorical column) instead of using their order of
+        appearance. The sorted order then defines the alternative
+        hypothesis.
+
+    alternative : str = "greater"
+        The alternative hypothesis, "greater" (means increase with group
+        order) or "less" (means decrease with group order).
 
     Returns
     -------
@@ -238,7 +260,11 @@ def test_osrt(
 
     Notes
     -----
-    P values are computed from the Tukey distribution.
+    The statistic is the largest signed studentised difference
+    ``mean_j - mean_i`` over all group pairs ``i < j``, so it is negative when
+    the means strictly follow the opposite order. P values are computed
+    from the studentised range (Tukey) distribution, which bounds Hayter's
+    one-sided distribution from above, so they are conservative.
 
     References
     ----------
@@ -254,21 +280,31 @@ def test_osrt(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.test_osrt(x, val_col='values', group_col='groups')
     """
+    if alternative not in {"greater", "less"}:
+        raise ValueError("alternative must be one of 'greater' or 'less'")
+
     x, _val_col, _group_col = __convert_to_df(data, val_col, group_col)
     x = x.dropna(subset=[_val_col, _group_col])
 
     if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
+        x[_group_col] = _order_by_appearance(x[_group_col])
 
     x.sort_values(by=[_group_col], ascending=True, inplace=True)
-    groups = np.unique(x[_group_col])
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
+    if alternative == "less":
+        x[_val_col] = -x[_val_col]
 
-    xi = x_grouped.mean()
-    ni = x_grouped.count()
+    groups = x[_group_col].unique()
     k = groups.size
     n = len(x.index)
     df = n - k
+    if k < 2:
+        raise ValueError("OSRT requires at least two groups with nonmissing observations")
+    if df < 1:
+        raise ValueError("OSRT requires more observations than groups")
+
+    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
+    xi = x_grouped.mean()
+    ni = x_grouped.count()
 
     residuals = x[_val_col] - x_grouped.transform("mean")
     sigma = np.sqrt(np.sum(residuals**2.0) / df)
@@ -276,16 +312,10 @@ def test_osrt(
     def compare(i, j):
         dif = xi.loc[groups[j]] - xi.loc[groups[i]]
         A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / ni[groups[j]] + 1.0 / ni[groups[i]])
-        qval = np.abs(dif) / A
+        qval = dif / A
         return qval
 
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(i, j)
-
-    stat = np.max(vs)
+    stat = max(compare(i, j) for i, j in it.combinations(range(k), 2))
     pval = ss.studentized_range.sf(stat, k, df)
     return pval, stat, df
 
@@ -419,9 +449,8 @@ def test_jonckheere(
     The null hypothesis, H\\ :sub:`0`: theta_1 = theta_2 = ... = theta_k, is
     tested against a simple order hypothesis,
     H\\ :sub:`A`: theta_1 <= theta_2 <= ... <= theta_k (theta_1 < theta_k), where
-    group order is taken from the natural (or categorical) order of
-    `group_col`, i.e. the order in which groups first appear in the data
-    unless `sort` is True [1]_.
+    groups are ordered as they first appear in the data unless `sort` is
+    True [1]_.
 
     Parameters
     ----------
@@ -447,8 +476,9 @@ def test_jonckheere(
         Whether to apply a continuity correction, as for Kendall's tau.
 
     sort : bool = False
-        If True, sort data by group_col (alphabetically) instead of
-        preserving the order in which groups appear in the data.
+        If True, sort data by group_col (category order for a categorical
+        column) instead of preserving the order in which groups appear in
+        the data.
 
     Returns
     -------
@@ -483,7 +513,7 @@ def test_jonckheere(
     x = x.dropna(subset=[_val_col, _group_col])
 
     if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
+        x[_group_col] = _order_by_appearance(x[_group_col])
     x = x.sort_values(by=[_group_col], ascending=True)
 
     groups = x[_group_col].unique()
@@ -640,8 +670,9 @@ def test_page(
         "groups".
 
     sort : bool = False
-        If True, sort data by group_col (alphabetically) instead of
-        preserving the order in which groups appear in the data.
+        If True, sort data by group_col (category order for a categorical
+        column) instead of preserving the order in which groups appear in
+        the data.
 
     Returns
     -------
@@ -683,10 +714,10 @@ def test_page(
         data, y_col, group_col, block_col, block_id_col, melted
     )
 
-    groups = x[_group_col].dropna().unique()
+    groups = unique(x[_group_col].dropna().to_numpy(dtype=object))
     x = __drop_incomplete_blocks(x, _y_col, _group_col, _block_id_col)
     if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=groups, ordered=True)
+        x[_group_col] = _order_by_appearance(x[_group_col], groups)
     x = x.sort_values(by=[_block_id_col, _group_col], ascending=True)
 
     groups = x[_group_col].unique()

@@ -472,9 +472,10 @@ class TestPosthocs(unittest.TestCase):
     # Omnibox tests
     def test_osrt(self):
         df = DataFrame(dict(zip(["a", "b", "c"], self.df_bn.tolist()))).melt()
-        p, _, _ = som.test_osrt(df, val_col="value", group_col="variable")
-        result = 0.3157646
-        self.assertTrue(np.allclose(p, result, atol=1.0e-3))
+        p, stat, _ = som.test_osrt(df, val_col="value", group_col="variable")
+        # PMCMRplus::osrtTest h-value; p is ptukey(stat, 3, 18, lower.tail = FALSE)
+        self.assertTrue(np.allclose(stat, 0.3849002))
+        self.assertTrue(np.allclose(p, 0.9600789, atol=1.0e-3))
 
     def test_durbin(self):
         r_result = np.array([0.205758, 8.468354, 6])
