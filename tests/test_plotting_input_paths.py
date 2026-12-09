@@ -55,7 +55,6 @@ def test_sign_array_preserves_input_values(alpha, input_type):
     np.testing.assert_array_equal(actual, expected)
     assert actual.dtype == np.dtype(float)
 
-    # The result remains safe to modify after the call.
     actual[0, 1] = 42
     if isinstance(data, pd.DataFrame):
         pd.testing.assert_frame_equal(data, original)
@@ -69,7 +68,6 @@ def test_sign_array_copies_shared_array_like_buffer():
             self.values = np.array([[1.0, 0.08], [0.08, 1.0]])
 
         def __array__(self, dtype=None, copy=None):
-            # Simulate an array provider that ignores NumPy's copy request.
             return np.asarray(self.values, dtype=dtype)
 
     data = ArrayLike()
@@ -79,6 +77,12 @@ def test_sign_array_copies_shared_array_like_buffer():
     np.testing.assert_array_equal(actual, [[-1, 0], [0, -1]])
     np.testing.assert_array_equal(data.values, [[1.0, 0.08], [0.08, 1.0]])
     assert not np.shares_memory(actual, data.values)
+
+
+def test_sign_array_keeps_missing_p_values_unclassified():
+    actual = sp.sign_array([[1.0, np.nan], [np.nan, 1.0]])
+
+    np.testing.assert_array_equal(actual, [[-1, np.nan], [np.nan, -1]])
 
 
 @pytest.mark.parametrize("flat", [False, True])
