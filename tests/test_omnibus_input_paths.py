@@ -23,7 +23,7 @@ OMNIBUS_CASES = [
 
 @pytest.mark.parametrize(("function", "kwargs"), OMNIBUS_CASES)
 @pytest.mark.parametrize("sort", [False, True])
-@pytest.mark.parametrize("input_type", ["long", "nullable", "repeated_index"])
+@pytest.mark.parametrize("input_type", ["long", "nullable", "repeated_index", "categorical"])
 def test_independent_omnibus_input_forms_preserve_hypothesis_order(
     function, kwargs, sort, input_type
 ):
@@ -31,9 +31,14 @@ def test_independent_omnibus_input_forms_preserve_hypothesis_order(
     data = long_data(samples, dtype="Float64" if input_type == "nullable" else "float64")
     if input_type == "repeated_index":
         data.index = np.tile(np.arange(5), 3)
+    order = np.argsort(LABELS) if sort else np.arange(len(LABELS))
+    if input_type == "categorical":
+        category_order = ["m", "z", "a"]
+        data["group"] = pd.Categorical(data["group"], categories=[*category_order, "unused"])
+        if sort:
+            order = [LABELS.index(label) for label in category_order]
     data["irrelevant"] = np.nan
     original = data.copy(deep=True)
-    order = np.argsort(LABELS) if sort else np.arange(len(LABELS))
     # Ordered omnibus tests use the order of the groups as part of the hypothesis.
     state = np.random.get_state()
     try:

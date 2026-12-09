@@ -70,6 +70,34 @@ def test_block_input_forms_preserve_distinct_repeated_subjects(
 
 @pytest.mark.parametrize(("function", "kwargs"), BLOCK_POSTHOCS)
 @pytest.mark.parametrize("sort", [False, True])
+@pytest.mark.parametrize("categorical_blocks", [False, True])
+def test_block_categorical_treatments_follow_sort(
+    function, kwargs, sort, categorical_blocks, block_values
+):
+    wide = pd.DataFrame(
+        block_values, columns=LABELS, index=["s3", "s1", "s3", "s2", "s2", "s4", "s4"]
+    )
+    expected = function(block_values, **kwargs)
+    expected.index = LABELS
+    expected.columns = LABELS
+    data, input_kwargs = melted_blocks(wide)
+    category_order = ["m", "z", "a"]
+    data["treatment"] = pd.Categorical(data["treatment"], categories=[*category_order, "unused"])
+    if categorical_blocks:
+        data["subject"] = pd.Categorical(data["subject"], categories=["s4", "s2", "s1", "s3", "s0"])
+        data["row_id"] = pd.Categorical(data["row_id"], categories=[*range(len(wide))][::-1] + [-1])
+    if "control" in kwargs:
+        input_kwargs["control"] = LABELS[kwargs["control"]]
+    original = data.copy(deep=True)
+
+    actual = function(data, sort=sort, **{**kwargs, **input_kwargs})
+
+    assert_matrix(actual, expected, category_order if sort else LABELS, "control" in kwargs)
+    pd.testing.assert_frame_equal(data, original)
+
+
+@pytest.mark.parametrize(("function", "kwargs"), BLOCK_POSTHOCS)
+@pytest.mark.parametrize("sort", [False, True])
 @pytest.mark.parametrize("seed", [7, 41])
 def test_block_row_and_treatment_permutations_preserve_alignment(
     function, kwargs, sort, seed, block_values
@@ -141,7 +169,7 @@ def test_each_block_posthoc_exercises_fast_and_fallback_paths(
 
 @pytest.mark.parametrize("sort", [False, True])
 @pytest.mark.parametrize("alternative", ["two-sided", "greater", "less"])
-@pytest.mark.parametrize("input_type", ["wide", "nullable", "melted"])
+@pytest.mark.parametrize("input_type", ["wide", "nullable", "melted", "categorical"])
 def test_page_hypothesis_uses_treatment_order_not_subject_labels(
     sort, alternative, input_type, block_values
 ):
@@ -151,8 +179,16 @@ def test_page_hypothesis_uses_treatment_order_not_subject_labels(
         index=["s3", "s1", "s3", "s2", "s2", "s4", "s4"],
         dtype="Float64" if input_type == "nullable" else "float64",
     )
-    data, input_kwargs = melted_blocks(wide) if input_type == "melted" else (wide, {})
+    data, input_kwargs = (
+        melted_blocks(wide) if input_type in {"melted", "categorical"} else (wide, {})
+    )
     order = np.argsort(LABELS) if sort else np.arange(len(LABELS))
+    if input_type == "categorical":
+        category_order = ["m", "z", "a"]
+        group_col = input_kwargs["group_col"]
+        data[group_col] = pd.Categorical(data[group_col], categories=[*category_order, "unused"])
+        if sort:
+            order = [LABELS.index(label) for label in category_order]
     expected = sp.test_page(block_values[:, order], alternative=alternative)
     original = data.copy(deep=True)
 
