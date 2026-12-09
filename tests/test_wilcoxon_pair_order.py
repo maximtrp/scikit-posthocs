@@ -7,6 +7,25 @@ from statsmodels.stats.multitest import multipletests
 from scikit_posthocs import posthoc_wilcoxon
 
 
+@pytest.mark.parametrize(
+    ("samples", "sizes"),
+    [
+        ([[0], [1, 2, 3, 4, 5, 6]], r"\[1, 6\]"),
+        ([[1, 2], [3, 4], []], r"\[2, 2, 0\]"),
+        ([np.array([0.0]), np.arange(6.0)], r"\[1, 6\]"),
+    ],
+)
+def test_wilcoxon_rejects_unequal_group_sizes(samples, sizes):
+    with pytest.raises(ValueError, match=f"same number of observations, got {sizes}"):
+        posthoc_wilcoxon(samples)
+
+
+def test_wilcoxon_rejects_unmatched_dataframe_group():
+    data = pd.DataFrame({"group": ["after"] * 6 + ["before"], "value": [1, 2, 3, 4, 5, 6, 0]})
+    with pytest.raises(ValueError, match="same number of observations"):
+        posthoc_wilcoxon(data, group_col="group", val_col="value")
+
+
 @pytest.mark.parametrize("sort", [False, True])
 @pytest.mark.parametrize("input_type", ["list", "array", "dataframe"])
 @pytest.mark.parametrize("method", ["auto", "exact"])

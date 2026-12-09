@@ -2363,8 +2363,9 @@ def posthoc_wilcoxon(
 
     Notes
     -----
-    Observations are paired by their input order within each group. Callers must
-    align the pairs before passing the data. Sorting only changes group order.
+    Groups must contain the same number of observations. Observations are paired
+    by their input order within each group. Callers must align the pairs before
+    passing the data. Sorting only changes group order.
     Refer to `scipy.stats.wilcoxon` reference page for further details [1]_.
 
     References
@@ -2392,6 +2393,12 @@ def posthoc_wilcoxon(
     vs = np.zeros((x_len, x_len))
     xg = x.groupby(_group_col, observed=True)[_val_col]
     samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    # Empty list groups are dropped during conversion to long form, so count them in the input.
+    group_sizes = [len(group) for group in a] if isinstance(a, list) else [len(s) for s in samples]
+    if len(set(group_sizes)) > 1:
+        raise ValueError(
+            f"paired groups must contain the same number of observations, got {group_sizes}"
+        )
     tri_upper = np.triu_indices(vs.shape[0], 1)
     tri_lower = np.tril_indices(vs.shape[0], -1)
     vs[:, :] = 0
