@@ -140,7 +140,7 @@ def test_dscf_small_probabilities_match_pairwise_mannwhitney_reference(sort):
 @pytest.mark.parametrize("sort", [False, True])
 @pytest.mark.parametrize("alternative", ["two-sided", "greater", "less"])
 @pytest.mark.parametrize("continuity", [False, True])
-def test_mannwhitney_upper_triangle_matches_directional_scipy(sort, alternative, continuity):
+def test_mannwhitney_matches_directional_scipy_in_both_triangles(sort, alternative, continuity):
     samples = [[1, 2, 2, 4, 5, 8], [3, 5, 5, 6, 9, 10], [2, 4, 7, 7, 8, 12]]
     data = long_data(samples)
     grouped = dict(zip(LABELS, samples))
@@ -154,15 +154,40 @@ def test_mannwhitney_upper_triangle_matches_directional_scipy(sort, alternative,
         use_continuity=continuity,
     )
 
-    np.testing.assert_array_equal(actual.index, sorted(LABELS) if sort else LABELS)
-    for i, j in itertools.combinations(range(3), 2):
+    expected_order = sorted(LABELS) if sort else LABELS
+    np.testing.assert_array_equal(actual.index, expected_order)
+    np.testing.assert_array_equal(actual.columns, expected_order)
+    for first, second in itertools.permutations(expected_order, 2):
         expected = stats.mannwhitneyu(
-            grouped[actual.index[i]],
-            grouped[actual.index[j]],
+            grouped[first],
+            grouped[second],
             alternative=alternative,
             use_continuity=continuity,
         ).pvalue
-        np.testing.assert_allclose(actual.iloc[i, j], expected)
+        np.testing.assert_allclose(actual.loc[first, second], expected)
+
+
+@pytest.mark.parametrize("sort", [False, True])
+@pytest.mark.parametrize(
+    ("alternative", "forward", "reverse"), [("less", 0.8, 0.4), ("greater", 0.4, 0.8)]
+)
+def test_mannwhitney_small_unequal_samples_match_both_exact_tails(
+    sort, alternative, forward, reverse
+):
+    labels = ["z", "a"]
+    data = long_data([[2, 3], [0, 1, 4]], labels)
+    data["group"] = pd.Categorical(data["group"], categories=["a", "unused", "z"])
+    # Of the ten possible rank allocations, eight are at or below U=4 and four are at or above.
+    expected = [[1.0, forward], [reverse, 1.0]]
+
+    actual = sp.posthoc_mannwhitney(
+        data, val_col="value", group_col="group", alternative=alternative, sort=sort
+    )
+
+    expected_order = sorted(labels) if sort else labels
+    np.testing.assert_array_equal(actual.index, expected_order)
+    np.testing.assert_array_equal(actual.columns, expected_order)
+    np.testing.assert_allclose(actual.loc[labels, labels], expected, rtol=1e-12, atol=0)
 
 
 @pytest.mark.parametrize("sort", [False, True])
