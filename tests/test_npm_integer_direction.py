@@ -45,7 +45,8 @@ def test_npm_matches_exhaustive_pair_count_reference(monkeypatch, alternative, v
     for i in range(3):
         for j in range(i + 1, 3):
             observed = statistic(values, i, j)
-            p = sum(statistic(p, i, j) >= observed for p in permutations) / len(permutations)
+            exceedances = sum(statistic(p, i, j) >= observed for p in permutations)
+            p = (exceedances + 1) / (len(permutations) + 1)
             expected[i, j] = expected[j, i] = p
     result = sp.posthoc_npm_test(
         [np.array(values[i : i + 2], dtype="uint8") for i in range(0, 6, 2)],

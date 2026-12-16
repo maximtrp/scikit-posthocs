@@ -1,8 +1,4 @@
-"""Desired behavior for independently reproduced bugs; all xfails are strict.
-
-Run with --runxfail to reproduce failures. Remove a mark when its production
-fix lands; an unexpected pass otherwise fails CI instead of silently going stale.
-"""
+"""Regression tests for independently reproduced bugs."""
 
 import inspect
 
@@ -13,7 +9,7 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 import scikit_posthocs as sp
-from tests._input_cases import LABELS, assert_matrix, independent_samples, long_data
+from tests._input_cases import LABELS, assert_matrix, block_input, independent_samples, long_data
 
 
 @pytest.mark.parametrize("sort", [False, True])
@@ -209,3 +205,64 @@ def test_melted_block_id_column_zero_matches_named_column():
     )
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.int64])
+@pytest.mark.parametrize("input_type", ["array", "melted"])
+@pytest.mark.parametrize("dist", ["normal", "t"])
+def test_quade_signed_block_ranges_match_float_reference(dtype, input_type, dist):
+    limits = np.iinfo(dtype)
+    values = np.array(
+        [[limits.min, limits.max, 0], [0, 20, 10], [0, 20, 10], [4, 2, 3], [0, 1, 7]],
+        dtype=dtype,
+    )
+    expected = sp.posthoc_quade(values.astype(float), dist=dist)
+    data, kwargs = block_input(values, input_type)
+    if input_type == "melted":
+        data["value"] = values[data["subject"].to_numpy(), data["treatment"].to_numpy(dtype=int)]
+
+    actual = sp.posthoc_quade(data, dist=dist, **kwargs)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("input_type", ["array", "melted"])
+def test_quade_distinguishes_large_ranges_that_differ_by_one(input_type):
+    limits = np.iinfo(np.int64)
+    values = np.array([[limits.min, limits.max - 1, 0], [limits.max, limits.min, 0], [0, 1, 2]])
+    expected = sp.posthoc_quade([[-2, 2, 0], [3, -3, 0], [0, 1, 2]], dist="normal")
+    data, kwargs = block_input(values, input_type)
+    if input_type == "melted":
+        data["value"] = values[data["subject"].to_numpy(), data["treatment"].to_numpy(dtype=int)]
+
+    actual = sp.posthoc_quade(data, dist="normal", **kwargs)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("adjustment", [None, "holm"])
+def test_median_keeps_pairs_when_both_groups_are_on_one_side_of_pooled_median(adjustment):
+    samples = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]
+    informative_pvalue = stats.chi2.sf(6.0, df=1)
+    if adjustment:
+        informative_pvalue *= 6
+    expected = np.ones((4, 4))
+    expected[:2, 2:] = expected[2:, :2] = informative_pvalue
+
+    actual = sp.posthoc_median(samples, p_adjust=adjustment)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
+
+
+def test_npm_random_permutations_with_zero_exceedances_have_positive_pvalue(monkeypatch):
+    monkeypatch.setattr(np.random, "permutation", lambda values: values[::-1])
+    nperm = 9
+
+    actual = sp.posthoc_npm_test([[1, 2], [3, 4]], alternative="greater", nperm=nperm)
+
+    assert actual.iloc[0, 1] == pytest.approx(1 / (nperm + 1))
+
+
+def test_npm_rejects_unsupported_alternative():
+    with pytest.raises(ValueError, match="alternative"):
+        sp.posthoc_npm_test([[1, 2], [3, 4]], alternative="two-sided", nperm=1)
