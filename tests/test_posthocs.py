@@ -1255,7 +1255,7 @@ class TestPosthocs(unittest.TestCase):
             with self.subTest(decimals=decimals):
                 x = np.round(rng.normal(size=(20, 2)) * 2, decimals)
                 expected = ss.wilcoxon(
-                    x[:, 0], x[:, 1], zero_method="pratt", correction=False, method="asymptotic"
+                    x[:, 0], x[:, 1], zero_method="pratt", correction=False, method="approx"
                 ).pvalue
                 result = sp.posthoc_quade(x, dist="normal").iloc[0, 1]
                 np.testing.assert_allclose(result, expected, rtol=1e-12)
