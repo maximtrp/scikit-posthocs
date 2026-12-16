@@ -1004,7 +1004,7 @@ def posthoc_npm_test(
         Can be either "greater" (by default) or "less".
 
     nperm : int, optional
-        Positive integer number of permutations for calculating p values.
+        Positive integer number of random permutations for calculating p values.
 
     Returns
     -------
@@ -1013,7 +1013,8 @@ def posthoc_npm_test(
 
     Notes
     -----
-    An asymetric permutation test is conducted for calculating p values.
+    P values count permuted statistics at least as large as the observed
+    statistic, including the observed ordering in the numerator and denominator.
 
     References
     ----------
@@ -1031,6 +1032,8 @@ def posthoc_npm_test(
     >>> sp.posthoc_npm_test(x)
     """
     nperm = __validate_n_permutations(nperm, "nperm")
+    if alternative not in ("greater", "less"):
+        raise ValueError("alternative must be 'greater' or 'less'")
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
@@ -1066,7 +1069,7 @@ def posthoc_npm_test(
     for _ in range(nperm):
         exceedances += compare(np.random.permutation(values)) >= stat
 
-    p_values = exceedances / nperm
+    p_values = (exceedances + 1) / (nperm + 1)
 
     tri_upper = np.triu_indices(p_values.shape[0], 1)
     p_values[tri_upper] = np.transpose(p_values)[tri_upper]
@@ -1716,6 +1719,12 @@ def posthoc_quade(
     >>> sp.posthoc_quade(x)
     """
 
+    def block_ranges(minima, maxima):
+        if np.issubdtype(maxima.dtype, np.signedinteger):
+            # Unsigned subtraction represents the full nonnegative signed range exactly.
+            return maxima.astype(np.uint64) - minima.astype(np.uint64)
+        return maxima - minima
+
     def compare_stats_t(i, j):
         dif = np.abs(S[groups[i]] - S[groups[j]])
         tval = dif / denom
@@ -1733,7 +1742,8 @@ def posthoc_quade(
         values, groups = matrix
         b, k = values.shape
         ranks = ss.rankdata(values, axis=1, method="average")
-        weights = ss.rankdata(np.ptp(values, axis=1), method="average")
+        ranges = block_ranges(values.min(axis=1), values.max(axis=1))
+        weights = ss.rankdata(ranges, method="average")
         centered = ranks - (k + 1.0) / 2.0
         scores = centered * weights[:, None]
         A = np.sum(scores**2.0)
@@ -1771,7 +1781,9 @@ def posthoc_quade(
 
     x["r"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     block_values = x.groupby(_block_id_col, observed=True)[_y_col]
-    q = (block_values.max() - block_values.min()).rank()
+    block_minima = block_values.min()
+    ranges = block_ranges(__numeric_array(block_minima), __numeric_array(block_values.max()))
+    q = Series(ranges, index=block_minima.index).rank()
     x["rr"] = x["r"] - (k + 1) / 2
     block_weights = x[_block_id_col].map(q)
     x["s"] = x["rr"] * block_weights
@@ -3379,7 +3391,8 @@ def posthoc_median(
     For each pair of groups, observations are classified as above or at-or-below
     the grand median (computed once, from the pooled sample of both groups'
     parent dataset) and compared with Pearson's chi-squared test (no continuity
-    correction), following PMCMRplus's `medianAllPairsTest`.
+    correction), following PMCMRplus's `medianAllPairsTest`. If both groups
+    have observations and all fall in the same category, the raw p value is 1.
 
     References
     ----------
@@ -3409,6 +3422,8 @@ def posthoc_median(
 
     def compare(i, j):
         table = np.array([[n_gt[i], n_le[i]], [n_gt[j], n_le[j]]])
+        if np.all(table.sum(axis=1)) and np.any(table.sum(axis=0) == 0):
+            return 1.0
         _, p_val, _, _ = ss.chi2_contingency(table, correction=False)
         return p_val
 

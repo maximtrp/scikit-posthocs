@@ -1278,11 +1278,11 @@ class TestPosthocs(unittest.TestCase):
 
     def test_posthoc_npm_test(self):
         # Only one of the six equally likely allocations places both largest
-        # observations in the second group. Enumerate all 4! orderings exactly.
+        # observations in the second group, so four of the 24 draws qualify.
         draws = iter(permutations([1, 2, 3, 4]))
         with patch.object(np.random, "permutation", lambda _: np.array(next(draws))):
             results = sp.posthoc_npm_test([[1, 2], [3, 4]], nperm=24)
-        np.testing.assert_array_equal(results, [[1, 1 / 6], [1 / 6, 1]])
+        np.testing.assert_array_equal(results, [[1, 5 / 25], [5 / 25, 1]])
 
     def test_posthoc_vanwaerden(self):
         r_results = np.array(
