@@ -1662,7 +1662,11 @@ def posthoc_quade(
 
     dist : str, optional
         Method for determining p values.
-        The default distribution is "t", else "normal".
+        The default distribution is "t", else "normal". The normal
+        approximation divides the difference of two score sums by its
+        standard deviation under the null hypothesis, sqrt(2 A / (k - 1)),
+        where A is the sum of the squared scores. It is the limit of the
+        "t" option for many blocks.
 
     melted : bool, optional
         Specifies if data are given as melted columns "y", "blocks", and
@@ -1719,7 +1723,7 @@ def posthoc_quade(
         return pval
 
     def compare_stats_norm(i, j):
-        dif = np.abs(W[groups[i]] * ff - W[groups[j]] * ff)
+        dif = np.abs(S[groups[i]] - S[groups[j]])
         zval = dif / denom
         pval = 2.0 * ss.norm.sf(np.abs(zval))
         return pval
@@ -1732,11 +1736,9 @@ def posthoc_quade(
         weights = ss.rankdata(np.ptp(values, axis=1), method="average")
         centered = ranks - (k + 1.0) / 2.0
         scores = centered * weights[:, None]
-        weighted_ranks = ranks * weights[:, None]
         A = np.sum(scores**2.0)
         S = scores.sum(axis=0)
         B = np.sum(S**2.0) / b
-        W = weighted_ranks.sum(axis=0)
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
         tri_lower = np.tril_indices(k, -1)
@@ -1745,10 +1747,10 @@ def posthoc_quade(
             statistics = np.abs(S[tri_upper[0]] - S[tri_upper[1]]) / denom
             vs[tri_upper] = 2.0 * ss.t.sf(np.abs(statistics), df=(b - 1) * (k - 1))
         else:
-            n = b * k
-            denom = np.sqrt(k * (k + 1.0) * (2.0 * n + 1.0) * (k - 1.0) / (18.0 * n * (n + 1.0)))
-            ff = 1.0 / (b * (b + 1.0) / 2.0)
-            statistics = np.abs(W[tri_upper[0]] - W[tri_upper[1]]) * ff / denom
+            # Var(S_i - S_j) = 2 A / (k - 1) under H0, also with ties. A is 0 if every
+            # block is constant; S is then 0 and p is 1.
+            denom = np.sqrt(2.0 * A / (k - 1.0)) or 1.0
+            statistics = np.abs(S[tri_upper[0]] - S[tri_upper[1]]) / denom
             vs[tri_upper] = 2.0 * ss.norm.sf(np.abs(statistics))
         if p_adjust:
             vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
@@ -1773,12 +1775,10 @@ def posthoc_quade(
     x["rr"] = x["r"] - (k + 1) / 2
     block_weights = x[_block_id_col].map(q)
     x["s"] = x["rr"] * block_weights
-    x["w"] = x["r"] * block_weights
 
     A = (x["s"] ** 2).sum()
     S = x.groupby(_group_col, observed=True)["s"].sum()
     B = np.sum(S.to_numpy() ** 2) / b
-    W = x.groupby(_group_col, observed=True)["w"].sum()
 
     vs = np.zeros((k, k), dtype=float)
     combs = it.combinations(range(k), 2)
@@ -1794,9 +1794,7 @@ def posthoc_quade(
             vs[i, j] = compare_stats_t(i, j)
 
     else:
-        n = b * k
-        denom = np.sqrt((k * (k + 1.0) * (2.0 * n + 1.0) * (k - 1.0)) / (18.0 * n * (n + 1.0)))
-        ff = 1.0 / (b * (b + 1.0) / 2.0)
+        denom = np.sqrt(2.0 * A / (k - 1.0)) or 1.0
 
         for i, j in combs:
             vs[i, j] = compare_stats_norm(i, j)
