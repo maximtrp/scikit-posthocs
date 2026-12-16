@@ -1225,54 +1225,56 @@ class TestPosthocs(unittest.TestCase):
         self.assertTrue(np.allclose(results, p_results))
 
     def test_posthoc_quade_norm(self):
+        # With b blocks, k groups, scores s_ij = Q_i (r_ij - (k + 1) / 2), column sums S_j and
+        # A = sum of all s_ij ** 2, Var(S_i - S_j) = 2 A / (k - 1) under H0. The reference
+        # values are 2 (1 - Phi(|S_i - S_j| / sqrt(2 A / (k - 1)))), evaluated with NumPy.
         results = sp.posthoc_quade(self.df_bn, dist="normal")
 
         p_results = np.array(
             [
-                [1.00000000, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
-                [0.5693540320, 1.00000000, np.nan, np.nan, np.nan, np.nan, np.nan],
-                [0.0430605548, 0.145913303, 1.00000000, np.nan, np.nan, np.nan, np.nan],
-                [
-                    0.0578705783,
-                    0.184285855,
-                    0.8993796,
-                    1.00000000,
-                    np.nan,
-                    np.nan,
-                    np.nan,
-                ],
-                [
-                    0.0766885196,
-                    0.229662468,
-                    0.8003530,
-                    0.8993796,
-                    1.00000000,
-                    np.nan,
-                    np.nan,
-                ],
-                [
-                    0.0005066018,
-                    0.003634715,
-                    0.1459133,
-                    0.1139777,
-                    0.08782032,
-                    1.00000000,
-                    np.nan,
-                ],
-                [
-                    0.0766885196,
-                    0.229662468,
-                    0.8003530,
-                    0.8993796,
-                    1.00000000,
-                    0.08782032,
-                    1.00000000,
-                ],
+                [1.0, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
+                [0.6881085731, 1.0, np.nan, np.nan, np.nan, np.nan, np.nan],
+                [0.1534984884, 0.3049579176, 1.0, np.nan, np.nan, np.nan, np.nan],
+                [0.1808712315, 0.3489364996, 0.9289188686, 1.0, np.nan, np.nan, np.nan],
+                [0.2117118319, 0.3967449176, 0.8584007530, 0.9289188686, 1.0, np.nan, np.nan],
+                [0.0141614516, 0.0401970214, 0.3049579176, 0.2648228095, 0.2284853954, 1.0, np.nan],
+                [0.2117118319, 0.3967449176, 0.8584007530, 0.9289188686, 1.0, 0.2284853954, 1.0],
             ]
         )
         tri_upper = np.triu_indices(p_results.shape[0], 1)
         p_results[tri_upper] = np.transpose(p_results)[tri_upper]
-        self.assertTrue(np.allclose(results, p_results))
+        np.testing.assert_allclose(results, p_results, rtol=0, atol=1e-9)
+
+    def test_posthoc_quade_norm_two_groups_is_wilcoxon(self):
+        # Quade's test with two groups is the Wilcoxon signed-rank test. The rounded data
+        # contain ties and zero differences.
+        import scipy.stats as ss
+
+        rng = np.random.default_rng(0)
+        for decimals in (8, 0):
+            with self.subTest(decimals=decimals):
+                x = np.round(rng.normal(size=(20, 2)) * 2, decimals)
+                expected = ss.wilcoxon(
+                    x[:, 0], x[:, 1], zero_method="pratt", correction=False, method="asymptotic"
+                ).pvalue
+                result = sp.posthoc_quade(x, dist="normal").iloc[0, 1]
+                np.testing.assert_allclose(result, expected, rtol=1e-12)
+
+    def test_posthoc_quade_norm_constant_blocks(self):
+        np.testing.assert_array_equal(sp.posthoc_quade(np.ones((5, 3)), dist="normal"), 1.0)
+
+    def test_posthoc_quade_norm_type_i_error(self):
+        # Under H0 the rejection rate of a pair at the 0.05 level must be close to 0.05 for
+        # every number of groups.
+        rng = np.random.default_rng(20240601)
+        for k in (2, 3, 6):
+            with self.subTest(k=k):
+                tri_upper = np.triu_indices(k, 1)
+                p = [
+                    sp.posthoc_quade(rng.normal(size=(20, k)), dist="normal").to_numpy()[tri_upper]
+                    for _ in range(1000)
+                ]
+                self.assertTrue(0.035 < np.mean(np.array(p) < 0.05) < 0.065)
 
     def test_posthoc_npm_test(self):
         # Only one of the six equally likely allocations places both largest
