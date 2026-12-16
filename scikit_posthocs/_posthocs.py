@@ -2225,7 +2225,10 @@ def posthoc_mannwhitney(
     alternative : ['two-sided', 'less', or 'greater'], optional
         Whether to get the p-value for the one-sided hypothesis
         ('less' or 'greater') or for the two-sided hypothesis ('two-sided').
-        Defaults to 'two-sided'.
+        Defaults to 'two-sided'. For a one-sided alternative, cell [i, j] of
+        the result is the p value of the test of group i against group j, as
+        returned by `scipy.stats.mannwhitneyu(x_i, x_j, alternative=...)`.
+        The matrix is then not symmetric.
 
     p_adjust : str, optional
         Method for adjusting p values.
@@ -2242,6 +2245,10 @@ def posthoc_mannwhitney(
         'fdr_tsbh' : two stage fdr correction (non-negative)
         'fdr_tsbky' : two stage fdr correction (non-negative)
 
+        For a one-sided alternative, the cells above and the cells below the
+        diagonal are adjusted separately, each as a family of k(k-1)/2 tests
+        for k groups.
+
     sort : bool, optional
         Specifies whether to sort DataFrame by group_col or not. Recommended
         unless you sort your data manually.
@@ -2249,7 +2256,10 @@ def posthoc_mannwhitney(
     Returns
     -------
     result : pandas.DataFrame
-        P values.
+        P values. For `alternative='two-sided'` the matrix is symmetric. For
+        `alternative='less'` or `'greater'` the matrix is not symmetric, and
+        cell [i, j] holds the p value of the one-sided test of group i
+        against group j.
 
     Notes
     -----
@@ -2283,10 +2293,23 @@ def posthoc_mannwhitney(
             alternative=alternative,
         )[1]
 
+    one_sided = alternative.lower() != "two-sided"
+    if one_sided:
+        for i, j in zip(*tri_lower):
+            vs[i, j] = ss.mannwhitneyu(
+                samples[i],
+                samples[j],
+                use_continuity=use_continuity,
+                alternative=alternative,
+            )[1]
+
     if p_adjust:
         vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        if one_sided:
+            vs[tri_lower] = multipletests(vs[tri_lower], method=p_adjust)[1]
 
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
+    if not one_sided:
+        vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
     return DataFrame(vs, index=groups, columns=groups)
 
