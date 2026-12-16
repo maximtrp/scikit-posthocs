@@ -1438,6 +1438,81 @@ class TestPosthocs(unittest.TestCase):
         nd_results = sp.posthoc_mannwhitney(nd, val_col=0, group_col=1).values
         self.assertTrue(np.allclose(nd_results, results))
 
+    def _mannwhitney_reference(self, samples, alternative, use_continuity=True):
+        from scipy.stats import mannwhitneyu
+
+        k = len(samples)
+        ref = np.ones((k, k))
+        for i in range(k):
+            for j in range(k):
+                if i != j:
+                    ref[i, j] = mannwhitneyu(
+                        samples[i],
+                        samples[j],
+                        alternative=alternative,
+                        use_continuity=use_continuity,
+                    )[1]
+        return ref
+
+    def test_posthoc_mannwhitney_one_sided(self):
+        samples = [[1, 2, 3, 4, 5], [3, 4, 5, 6, 7, 8], [2, 9, 10, 11, 12, 13, 14]]
+        x = np.concatenate(samples)
+        g = np.repeat([0, 1, 2], [len(s) for s in samples])
+        df = DataFrame({"vals": x, "groups": g})
+        for alternative in ("less", "greater", "Less"):
+            for use_continuity in (True, False):
+                with self.subTest(alternative=alternative, use_continuity=use_continuity):
+                    results = sp.posthoc_mannwhitney(
+                        df,
+                        val_col="vals",
+                        group_col="groups",
+                        alternative=alternative,
+                        use_continuity=use_continuity,
+                    )
+                    ref = self._mannwhitney_reference(samples, alternative.lower(), use_continuity)
+                    np.testing.assert_allclose(results.to_numpy(), ref, rtol=1e-12)
+                    self.assertFalse(np.allclose(results.to_numpy(), results.to_numpy().T))
+
+    def test_posthoc_mannwhitney_one_sided_p_adjust(self):
+        # The cells above and below the diagonal are adjusted as two families.
+        samples = [[1, 2, 3, 4, 5], [3, 4, 5, 6, 7, 8], [2, 9, 10, 11, 12, 13, 14]]
+        df = DataFrame(
+            {
+                "vals": np.concatenate(samples),
+                "groups": np.repeat([0, 1, 2], [len(s) for s in samples]),
+            }
+        )
+        ref = self._mannwhitney_reference(samples, "less")
+        results = sp.posthoc_mannwhitney(
+            df, val_col="vals", group_col="groups", alternative="less", p_adjust="bonferroni"
+        ).to_numpy()
+        expected = np.ones((3, 3))
+        for idx in (np.triu_indices(3, 1), np.tril_indices(3, -1)):
+            expected[idx] = np.minimum(ref[idx] * 3, 1.0)
+        np.testing.assert_allclose(results, expected, rtol=1e-12)
+
+    def test_posthoc_mannwhitney_two_sided_symmetric(self):
+        samples = [[1, 2, 3, 4, 5], [3, 4, 5, 6, 7, 8], [2, 9, 10, 11, 12, 13, 14]]
+        df = DataFrame(
+            {
+                "vals": np.concatenate(samples),
+                "groups": np.repeat([0, 1, 2], [len(s) for s in samples]),
+            }
+        )
+        results = sp.posthoc_mannwhitney(df, val_col="vals", group_col="groups").to_numpy()
+        ref = self._mannwhitney_reference(samples, "two-sided")
+        np.testing.assert_allclose(results, ref, rtol=1e-12)
+        np.testing.assert_array_equal(results, results.T)
+
+    def test_posthoc_mannwhitney_alternative_case(self):
+        # The comparison with "two-sided" ignores case, so the two-sided path
+        # makes one SciPy call per pair.
+        samples = [[1, 2, 3, 4, 5], [3, 4, 5, 6, 7, 8], [2, 9, 10, 11, 12, 13, 14]]
+        with patch.object(sp.ss, "mannwhitneyu", wraps=sp.ss.mannwhitneyu) as m:
+            results = sp.posthoc_mannwhitney(samples, alternative="Two-Sided", sort=False)
+        self.assertEqual(m.call_count, 3)
+        np.testing.assert_array_equal(results.to_numpy(), results.to_numpy().T)
+
     def test_posthoc_wilcoxon(self):
         r_results = (
             np.array(
