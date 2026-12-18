@@ -290,8 +290,6 @@ def test_osrt(
         x[_group_col] = _order_by_appearance(x[_group_col])
 
     x.sort_values(by=[_group_col], ascending=True, inplace=True)
-    if alternative == "less":
-        x[_val_col] = -x[_val_col]
 
     groups = x[_group_col].unique()
     k = groups.size
@@ -311,6 +309,8 @@ def test_osrt(
 
     def compare(i, j):
         dif = xi.loc[groups[j]] - xi.loc[groups[i]]
+        if alternative == "less":
+            dif = -dif
         A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / ni[groups[j]] + 1.0 / ni[groups[i]])
         qval = dif / A
         return qval
