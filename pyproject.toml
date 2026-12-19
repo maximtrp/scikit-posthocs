@@ -7,7 +7,7 @@ name = "scikit-posthocs"
 dynamic = ["version"]
 description = "Statistical post-hoc analysis and outlier detection algorithms"
 readme = "DESCRIPTION.rst"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 keywords = ["statistics", "stats", "posthoc", "anova", "data science"]
 license.file = "LICENSE"
 authors = [
@@ -22,29 +22,27 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Mathematics",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 urls.homepage = "https://github.com/maximtrp/scikit-posthocs"
 urls.documentation = "https://scikit-posthocs.rtfd.io"
 dependencies = [
     "numpy",
     "scipy>=1.9.0",
-    "statsmodels",
     "pandas>=0.20.0",
     "seaborn",
     "matplotlib",
 ]
 
 [tool.basedpyright]
-pythonVersion = "3.9"
+pythonVersion = "3.11"
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 respect-gitignore = true
 line-length = 100
 
@@ -55,7 +53,7 @@ packages = ["scikit_posthocs"]
 version = {attr = "scikit_posthocs.__version__"}
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-xdist", "coverage"]
+test = ["pytest", "pytest-xdist", "coverage", "statsmodels"]
 
 [tool.pytest.ini_options]
 log_cli = true

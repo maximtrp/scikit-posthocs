@@ -22,11 +22,10 @@ You can also use ``pip`` to install the development version from GitHub:
 Dependencies
 ------------
 
-Package is compatible with both major versions of Python and has the following dependencies:
+Package is compatible with Python 3.11 and newer and has the following dependencies:
 
 * `NumPy <http://www.numpy.org/>`_
 * `SciPy <https://www.scipy.org/>`_
-* `Statsmodels <https://www.statsmodels.org/>`_
 * `Pandas <https://pandas.pydata.org/>`_
 * `Seaborn <https://seaborn.pydata.org>`_
 * `Matplotlib <https://matplotlib.org/>`_

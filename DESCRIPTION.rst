@@ -89,7 +89,6 @@ Dependencies
 ------------
 
 - `NumPy and SciPy packages <https://www.scipy.org/>`_
-- `Statsmodels <http://statsmodels.sourceforge.net/>`_
 - `Pandas <http://pandas.pydata.org/>`_
 - `Matplotlib <https://matplotlib.org/>`_
 - `Seaborn <https://seaborn.pydata.org/>`_
@@ -97,7 +96,7 @@ Dependencies
 Compatibility
 -------------
 
-Package is compatible with Python 2 and Python 3.
+Package is compatible with Python 3.11 and newer.
 
 Install
 -------
