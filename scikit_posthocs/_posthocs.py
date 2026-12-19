@@ -1063,7 +1063,8 @@ def posthoc_npm_test(
         raise ValueError("alternative must be 'greater' or 'less'")
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.dropna(subset=[_val_col, _group_col])
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
+    # Seeded permutations are reproducible only if the sort keeps the row order within groups.
+    x = x.sort_values(by=[_group_col], ascending=True, kind="stable") if sort else x
 
     groups = x[_group_col].unique()
     k = groups.size

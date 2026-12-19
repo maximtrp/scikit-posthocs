@@ -148,6 +148,22 @@ def test_mackwolfe_peak_is_a_position_for_float_labels(labels, sort, kwargs):
     assert_same_result(sp.test_mackwolfe, kwargs, data, reference, **columns)
 
 
+@pytest.mark.parametrize("labels", [[1, 2, 3], [1.0, 2.0, 3.0], ["a", "b", "c"]])
+@pytest.mark.parametrize(
+    "function,kwargs",
+    [case(sp.test_mackwolfe, n_perm=200), case(sp.posthoc_npm_test, nperm=200)],
+)
+def test_seeded_permutations_do_not_depend_on_the_sorting_algorithm(function, kwargs, labels):
+    # Short arrays are sorted stably by every algorithm, so use many interleaved rows.
+    values = np.random.default_rng(3).normal(size=150)
+    data = pd.DataFrame({"value": values, "group": np.tile(labels, 50)})
+    reference = data.sort_values("group", kind="stable")
+
+    assert_same_result(
+        function, {**kwargs, "sort": True}, data, reference, val_col="value", group_col="group"
+    )
+
+
 def test_missing_objects_stay_missing():
     data = long_frame(SAMPLES, dtype=object, convert=int)
     data.loc[[1, 7], "value"] = [None, pd.NA]
