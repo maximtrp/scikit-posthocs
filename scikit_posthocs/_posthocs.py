@@ -1043,10 +1043,7 @@ def posthoc_npm_test(
     n = x.shape[0]
     sigma = np.sqrt(n * (n + 1) / 12.0)
     values = __numeric_array(x[_val_col])
-    group_values = x[_group_col].to_numpy()
-    group_codes = np.empty(n, dtype=int)
-    for code, group in enumerate(groups):
-        group_codes[group_values == group] = code
+    group_codes = x[_group_col].factorize(sort=False)[0]
 
     def compare(permuted):
         ranks = Series(permuted).rank(ascending=alternative != "less").to_numpy()
@@ -1990,8 +1987,9 @@ def posthoc_dunnett(
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     x = x.set_index(_group_col)[_val_col]
     x_embedded = x.groupby(level=0, observed=True).agg(lambda y: y.dropna().tolist())
-    control_data = x_embedded.loc[control]
-    treatment_data = x_embedded.drop(control)
+    control_position = x_embedded.index.get_loc(control)
+    control_data = x_embedded.iloc[control_position]
+    treatment_data = x_embedded.iloc[np.arange(len(x_embedded)) != control_position]
 
     pvals = ss.dunnett(*treatment_data, control=control_data, alternative=alternative).pvalue
 
@@ -2007,10 +2005,10 @@ def posthoc_dunnett(
 
         for pair in dunnett_sr.index:
             a, b = pair
-            result_df.loc[a, b] = dunnett_sr[pair]
-            result_df.loc[b, a] = dunnett_sr[pair]
+            result_df.at[a, b] = dunnett_sr.at[pair]
+            result_df.at[b, a] = dunnett_sr.at[pair]
         for level in levels:
-            result_df.loc[level, level] = 1.0
+            result_df.at[level, level] = 1.0
         return result_df
 
 
@@ -3528,8 +3526,9 @@ def posthoc_steel(
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     x = x.set_index(_group_col)[_val_col]
     x_embedded = x.groupby(level=0, observed=True).agg(lambda y: y.dropna().tolist())
-    control_data = x_embedded.loc[control]
-    treatment_data = x_embedded.drop(control)
+    control_position = x_embedded.index.get_loc(control)
+    control_data = x_embedded.iloc[control_position]
+    treatment_data = x_embedded.iloc[np.arange(len(x_embedded)) != control_position]
 
     pvals = np.array(
         [ss.mannwhitneyu(t, control_data, alternative=alternative).pvalue for t in treatment_data]
@@ -3550,10 +3549,10 @@ def posthoc_steel(
 
         for pair in steel_sr.index:
             ctl, trt = pair
-            result_df.loc[ctl, trt] = steel_sr[pair]
-            result_df.loc[trt, ctl] = steel_sr[pair]
+            result_df.at[ctl, trt] = steel_sr.at[pair]
+            result_df.at[trt, ctl] = steel_sr.at[pair]
         for level in levels:
-            result_df.loc[level, level] = 1.0
+            result_df.at[level, level] = 1.0
         return result_df
 
 

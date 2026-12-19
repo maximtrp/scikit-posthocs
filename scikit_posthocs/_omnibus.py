@@ -125,8 +125,8 @@ def test_mackwolfe(
 
     Rij = x[_val_col].rank()
     n = cast(Series, x.groupby(_group_col, observed=True)[_val_col].count())
-    levels = x[_group_col].unique()
-    group_indices = [np.flatnonzero(x[_group_col].to_numpy() == level) for level in levels]
+    codes = x[_group_col].factorize(sort=False)[0]
+    group_indices = [np.flatnonzero(codes == code) for code in range(k)]
 
     def _fn(Ri, Rj):
         ordered = np.sort(Rj)
@@ -305,13 +305,15 @@ def test_osrt(
     x_grouped = x.groupby(_group_col, observed=True)[_val_col]
     xi = x_grouped.mean()
     ni = x_grouped.count()
+    means = xi.reindex(groups).to_numpy()
+    counts = ni.reindex(groups).to_numpy()
 
     residuals = x[_val_col] - x_grouped.transform("mean")
     sigma = np.sqrt(np.sum(residuals**2.0) / df)
 
     def compare(i, j):
-        dif = xi.loc[groups[j]] - xi.loc[groups[i]]
-        A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / ni[groups[j]] + 1.0 / ni[groups[i]])
+        dif = means[j] - means[i]
+        A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / counts[j] + 1.0 / counts[i])
         qval = dif / A
         return qval
 
