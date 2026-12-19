@@ -53,12 +53,13 @@ def outliers_iqr(
     """
     arr = np.asarray(x)
 
-    q1, q3 = np.percentile(arr, [25, 75])
+    values = arr.astype(float) if arr.dtype.kind in "bO" else arr
+    q1, q3 = np.percentile(values, [25, 75])
     iqr = q3 - q1
     ll = q1 - iqr * coef
     ul = q3 + iqr * coef
 
-    non_outlier_mask = (arr >= ll) & (arr <= ul)
+    non_outlier_mask = (values >= ll) & (values <= ul)
 
     if ret == "indices":
         return np.where(non_outlier_mask)[0]
