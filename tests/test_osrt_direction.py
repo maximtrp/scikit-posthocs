@@ -78,3 +78,79 @@ def test_osrt_rejects_degenerate_input(data, message):
 def test_osrt_rejects_unknown_alternative():
     with pytest.raises(ValueError, match="alternative"):
         sp.test_osrt(SAMPLES, alternative="two-sided")
+
+
+@pytest.mark.parametrize(
+    "dtype,offset,scale",
+    [(dtype, 0, 1) for dtype in (np.uint8, np.uint16, np.uint32, np.uint64)]
+    + [(dtype, np.iinfo(dtype).min, 1) for dtype in (np.int8, np.int16, np.int32)]
+    + [(np.uint64, 2**63 - 8 * 4096, 4096)],
+)
+@pytest.mark.parametrize("alternative", ["less", "greater"])
+def test_osrt_integer_direction_preserves_moments(dtype, offset, scale, alternative):
+    values = [[10, 11, 12], [5, 6, 7], [0, 1, 2]]
+    data = np.array([[offset + scale * v for v in group] for group in values], dtype=dtype)
+    # Exercise a noncontiguous, read-only input as well as the dtype boundary.
+    data = np.repeat(data, 2, axis=1)[:, ::2]
+    data.flags.writeable = False
+    original = data.copy()
+
+    pval, stat, df = sp.test_osrt(data, alternative=alternative)
+
+    # Exact moments: means (11, 6, 1), SSE=6, df=6; scale and offset cancel.
+    expected = 10 * np.sqrt(3) if alternative == "less" else -5 * np.sqrt(3)
+    assert stat == pytest.approx(expected, rel=1e-12, abs=1e-12)
+    assert df == 6
+    # Positive-density integral for the k=3 studentised range at q=10*sqrt(3).
+    expected_p = 0.0000446025452380302957545310086 if alternative == "less" else 1.0
+    assert pval == pytest.approx(expected_p, rel=1e-8, abs=2e-15)
+    reference = sp.test_osrt(np.array(values, dtype=float), alternative=alternative)
+    assert pval == pytest.approx(reference[0], rel=1e-12, abs=2e-15)
+    np.testing.assert_array_equal(data, original)
+    assert data.dtype == original.dtype
+    assert not data.flags.writeable
+
+
+@pytest.mark.parametrize("input_type", ["arrays", "long"])
+def test_osrt_unsigned_unbalanced_less(input_type):
+    samples = [np.array(g, dtype=np.uint16) for g in [[10, 11, 12, 13], [5, 6, 7], [0, 2]]]
+    if input_type == "long":
+        data = pd.DataFrame(
+            {"value": np.concatenate(samples), "group": ["z"] * 4 + ["m"] * 3 + ["a"] * 2}
+        )
+        data.index = [4, 4, 2, 2, 8, 8, 1, 1, 0]
+        original = data.copy(deep=True)
+        actual = sp.test_osrt(data, val_col="value", group_col="group", alternative="less")
+        pd.testing.assert_frame_equal(data, original)
+    else:
+        originals = [sample.copy() for sample in samples]
+        actual = sp.test_osrt(samples, alternative="less")
+        for sample, original in zip(samples, originals):
+            np.testing.assert_array_equal(sample, original)
+            assert sample.dtype == original.dtype
+
+    # Fraction moments: sizes (4,3,2), means (23/2,6,1), SSE=9, df=6, q=14.
+    assert actual[1] == pytest.approx(14.0, rel=1e-12, abs=1e-12)
+    assert actual[2] == 6
+    reversed_result = sp.test_osrt(samples[::-1], alternative="greater")
+    assert actual[0] == pytest.approx(reversed_result[0], rel=1e-12, abs=2e-15)
+    assert actual[1] == pytest.approx(reversed_result[1], rel=1e-12, abs=1e-12)
+
+
+@pytest.mark.parametrize("sort,expected", [(False, 1), (True, -1)])
+def test_osrt_unsigned_less_preserves_categorical_order(sort, expected):
+    data = pd.DataFrame(
+        {
+            "value": np.array([10, 11, 12, 0, 1, 2], dtype=np.uint8),
+            "group": pd.Categorical(list("zzzaaa"), categories=["a", "z", "unused"]),
+        }
+    )
+    original = data.copy(deep=True)
+    pval, stat, df = sp.test_osrt(
+        data, val_col="value", group_col="group", sort=sort, alternative="less"
+    )
+    assert stat == pytest.approx(expected * 10 * np.sqrt(3), rel=1e-12, abs=1e-12)
+    assert df == 4
+    if sort:
+        assert pval == 1.0
+    pd.testing.assert_frame_equal(data, original)
