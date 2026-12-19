@@ -7,8 +7,11 @@ import numpy as np
 from numpy.typing import ArrayLike
 import scipy.stats as ss
 from scipy import integrate, special
-from pandas import DataFrame, Series, MultiIndex, concat
+from pandas import DataFrame, Series, MultiIndex, concat, to_numeric
+from pandas.api.types import infer_dtype
 from scikit_posthocs._adjustment import adjust_pvalues
+
+_NUMERIC_OBJECTS = {"boolean", "integer", "floating", "mixed-integer-float", "decimal"}
 
 
 def __numeric_array(values: Series) -> np.ndarray:
@@ -19,6 +22,27 @@ def __numeric_array(values: Series) -> np.ndarray:
     if dtype.kind in "biu" and values.hasnans:
         dtype = float
     return values.to_numpy(dtype=dtype, na_value=np.nan)
+
+
+def __as_numeric(values: Series) -> Series:
+    """Store numbers held as objects or booleans in a dtype that supports arithmetic."""
+    if values.dtype == object and infer_dtype(values, skipna=True) in _NUMERIC_OBJECTS:
+        values = to_numeric(values.where(values.notna(), np.nan))
+    if values.dtype.kind == "b":
+        return values.astype("int64" if isinstance(values.dtype, np.dtype) else "Int64")
+    return values
+
+
+def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndarray:
+    if np.issubdtype(larger.dtype, np.signedinteger):
+        # Unsigned subtraction represents the full nonnegative signed range exactly.
+        return larger.astype(np.uint64) - smaller.astype(np.uint64)
+    return larger - smaller
+
+
+def __paired_differences(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    magnitudes = __nonnegative_difference(np.maximum(x, y), np.minimum(x, y))
+    return np.where(x >= y, 1.0, -1.0) * magnitudes
 
 
 def __validate_n_permutations(value: int, name: str) -> int:
@@ -99,6 +123,7 @@ def __convert_to_df(
         if not {group_col, val_col}.issubset(a.columns):
             raise ValueError("Specify correct column names using `group_col` and `val_col` args")
         x = a.loc[:, [val_col, group_col]].copy()
+        x[val_col] = __as_numeric(x[val_col])
         x = x.dropna(subset=[group_col])
         return x, val_col, group_col
 
@@ -114,7 +139,9 @@ def __convert_to_df(
         grps = list(it.chain(*[[i + 1] * grp_len for i, grp_len in enumerate(grps_len)]))
         vals = list(it.chain(*a))
 
-        return DataFrame({val_col: vals, group_col: grps}), val_col, group_col
+        x = DataFrame({val_col: vals, group_col: grps})
+        x[val_col] = __as_numeric(x[val_col])
+        return x, val_col, group_col
 
     elif isinstance(a, np.ndarray):
         # cols ids not defined
@@ -138,7 +165,9 @@ def __convert_to_df(
             cols = {val_id: val_col, group_id: group_col}
 
         cols_vals = [v for _, v in sorted(cols.items())]
-        return DataFrame(a, columns=cols_vals).dropna(), val_col, group_col
+        x = DataFrame(a, columns=cols_vals)
+        x[val_col] = __as_numeric(x[val_col])
+        return x.dropna(), val_col, group_col
 
 
 def __convert_to_block_df(
@@ -220,6 +249,7 @@ def __convert_to_block_df(
                 inplace=True,
             )
 
+    x[new_y_col] = __as_numeric(x[new_y_col])
     return x, new_y_col, new_group_col, new_block_col, new_block_id_col
 
 
@@ -740,7 +770,7 @@ def posthoc_nemenyi_friedman(
     if matrix is not None:
         values, groups = matrix
         n, k = values.shape
-        ranks = ss.rankdata(values, axis=1, method="average")
+        ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         mean_ranks = ranks.mean(axis=0)
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
@@ -897,7 +927,7 @@ def posthoc_conover_friedman(
     if matrix is not None:
         values, groups = matrix
         n, k = values.shape
-        ranks = ss.rankdata(values, axis=1, method="average")
+        ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         rank_sums = ranks.sum(axis=0)
         A1 = np.sum(ranks**2.0)
         S2 = 1.0 / (k - 1.0) * (A1 - k * n * ((k + 1.0) ** 2.0) / 4.0)
@@ -1171,7 +1201,7 @@ def posthoc_siegel_friedman(
     if matrix is not None:
         values, groups = matrix
         n, k = values.shape
-        mean_ranks = ss.rankdata(values, axis=1, method="average").mean(axis=0)
+        mean_ranks = ss.rankdata(values, axis=1, method="average").astype(float).mean(axis=0)
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
         tri_lower = np.tril_indices(k, -1)
@@ -1309,7 +1339,7 @@ def posthoc_miller_friedman(
     if matrix is not None:
         values, groups = matrix
         n, k = values.shape
-        mean_ranks = ss.rankdata(values, axis=1, method="average").mean(axis=0)
+        mean_ranks = ss.rankdata(values, axis=1, method="average").astype(float).mean(axis=0)
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
         tri_lower = np.tril_indices(k, -1)
@@ -1446,7 +1476,7 @@ def posthoc_durbin(
     if matrix is not None:
         values, groups = matrix
         b, t = values.shape
-        ranks = ss.rankdata(values, axis=1, method="average")
+        ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         rank_sums = ranks.sum(axis=0)
         A = np.sum(ranks**2.0)
         C = b * t * (t + 1.0) ** 2.0 / 4.0
@@ -1711,12 +1741,6 @@ def posthoc_quade(
     >>> sp.posthoc_quade(x)
     """
 
-    def block_ranges(minima, maxima):
-        if np.issubdtype(maxima.dtype, np.signedinteger):
-            # Unsigned subtraction represents the full nonnegative signed range exactly.
-            return maxima.astype(np.uint64) - minima.astype(np.uint64)
-        return maxima - minima
-
     def compare_stats_t(i, j):
         dif = np.abs(S[groups[i]] - S[groups[j]])
         tval = dif / denom
@@ -1733,8 +1757,8 @@ def posthoc_quade(
     if matrix is not None:
         values, groups = matrix
         b, k = values.shape
-        ranks = ss.rankdata(values, axis=1, method="average")
-        ranges = block_ranges(values.min(axis=1), values.max(axis=1))
+        ranks = ss.rankdata(values, axis=1, method="average").astype(float)
+        ranges = __nonnegative_difference(values.max(axis=1), values.min(axis=1))
         weights = ss.rankdata(ranges, method="average")
         centered = ranks - (k + 1.0) / 2.0
         scores = centered * weights[:, None]
@@ -1774,7 +1798,9 @@ def posthoc_quade(
     x["r"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     block_values = x.groupby(_block_id_col, observed=True)[_y_col]
     block_minima = block_values.min()
-    ranges = block_ranges(__numeric_array(block_minima), __numeric_array(block_values.max()))
+    ranges = __nonnegative_difference(
+        __numeric_array(block_values.max()), __numeric_array(block_minima)
+    )
     q = Series(ranges, index=block_minima.index).rank()
     x["rr"] = x["r"] - (k + 1) / 2
     block_weights = x[_block_id_col].map(q)
@@ -2429,8 +2455,7 @@ def posthoc_wilcoxon(
 
     for i, j in combs:
         vs[i, j] = ss.wilcoxon(
-            samples[i],
-            samples[j],
+            __paired_differences(samples[i], samples[j]),
             zero_method=zero_method,
             method=method,
             correction=correction,
@@ -3655,7 +3680,7 @@ def posthoc_demsar(
         control_indices = np.flatnonzero(groups == control)
         if control_indices.size:
             n, k = values.shape
-            mean_ranks = ss.rankdata(values, axis=1, method="average").mean(axis=0)
+            mean_ranks = ss.rankdata(values, axis=1, method="average").astype(float).mean(axis=0)
             treatment_indices = np.flatnonzero(groups != control)
             treatments = groups[treatment_indices]
             zvals = (mean_ranks[treatment_indices] - mean_ranks[control_indices[0]]) / np.sqrt(

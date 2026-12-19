@@ -149,10 +149,10 @@ def test_mackwolfe(
         return float(increasing + decreasing)
 
     def _n1(p: int, n: Series) -> float:
-        return np.sum(n[: p + 1])
+        return np.sum(n.iloc[: p + 1])
 
     def _n2(p: int, n: Series) -> float:
-        return np.sum(n[p:k])
+        return np.sum(n.iloc[p:k])
 
     def _mean_at(p, n) -> float:
         N1 = _n1(p, n)
@@ -408,7 +408,7 @@ def test_durbin(
     if matrix is not None:
         values, _ = matrix
         b, t = values.shape
-        ranks = ss.rankdata(values, axis=1, method="average")
+        ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         rank_sums = ranks.sum(axis=0)
         A = float(np.sum(ranks**2.0))
         C = float(b * t * (t + 1.0) ** 2.0) / 4.0
@@ -709,7 +709,7 @@ def test_page(
     if matrix is not None:
         values, _ = matrix
         n, k = values.shape
-        rank_sums = ss.rankdata(values, axis=1, method="average").sum(axis=0)
+        rank_sums = ss.rankdata(values, axis=1, method="average").astype(float).sum(axis=0)
         return _page_result(rank_sums, n, k, alternative)
 
     x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
