@@ -15,6 +15,8 @@ REFERENCES = [
     (sp.posthoc_scheffe, {}, "scheffe"),
     (sp.posthoc_tukey_hsd, {}, "tukey"),
     (sp.posthoc_tukey, {}, "tukey"),
+    (sp.posthoc_snk, {}, "snk"),
+    (sp.posthoc_duncan, {}, "duncan"),
     (sp.posthoc_games_howell, {}, "games_howell"),
     (sp.posthoc_tamhane, {}, "tamhane"),
     (sp.posthoc_median, {}, "median"),
@@ -33,6 +35,8 @@ def parametric_reference(samples, method):
     within_ss = sum(sum((x - np.mean(sample)) ** 2 for x in sample) for sample in samples)
     pooled_variance = within_ss / df
     grand_median = np.median(np.concatenate(samples))
+    mean_positions = stats.rankdata([np.mean(sample) for sample in samples])
+    harmonic_size = stats.hmean([len(sample) for sample in samples])
     expected = np.eye(k)
     for i, j in itertools.combinations(range(k), 2):
         first, second = np.asarray(samples[i]), np.asarray(samples[j])
@@ -43,6 +47,15 @@ def parametric_reference(samples, method):
                 pvalue = 2 * stats.t.sf(np.sqrt(t_squared), df)
             else:
                 pvalue = stats.f.sf(t_squared / (k - 1), k - 1, df)
+        elif method in ("snk", "duncan"):
+            spanned_means = 1 + abs(mean_positions[i] - mean_positions[j])
+            if method == "snk":
+                q = difference / np.sqrt(pooled_variance / 2 * (1 / len(first) + 1 / len(second)))
+                pvalue = stats.studentized_range.sf(q, spanned_means, df)
+            else:
+                q = difference / np.sqrt(pooled_variance / harmonic_size)
+                raw = stats.studentized_range.sf(q, spanned_means, df)
+                pvalue = -np.expm1(np.log1p(-raw) / (spanned_means - 1))
         elif method in ("games_howell", "tamhane"):
             # SciPy independently supplies Welch's statistic and Satterthwaite df.
             welch = stats.ttest_ind(first, second, equal_var=False)

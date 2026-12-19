@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 import scikit_posthocs as sp
 
@@ -14,8 +15,10 @@ SAMPLES = [[1, 2, 3, 5, 1], [12, 31, 54, 62, 12], [10, 12, 6, 74, 11]]
 )
 def test_osrt_statistic_depends_on_group_order(order, expected):
     samples = [SAMPLES[i] for i in order]
-    _, stat, _ = sp.test_osrt(samples)
+    pval, stat, _ = sp.test_osrt(samples)
     assert stat == pytest.approx(expected, rel=1e-6)
+    # Three groups of five observations leave 12 degrees of freedom.
+    assert pval == pytest.approx(stats.studentized_range.sf(expected, 3, 12), rel=1e-5)
 
     df = pd.DataFrame(
         {

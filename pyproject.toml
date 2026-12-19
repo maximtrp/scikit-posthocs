@@ -55,7 +55,7 @@ packages = ["scikit_posthocs"]
 version = {attr = "scikit_posthocs.__version__"}
 
 [project.optional-dependencies]
-test = ["pytest", "coverage"]
+test = ["pytest", "pytest-xdist", "coverage"]
 
 [tool.pytest.ini_options]
 log_cli = true
