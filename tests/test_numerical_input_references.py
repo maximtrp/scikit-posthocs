@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
 import scikit_posthocs as sp
+from tests._adjustment_reference import reference_adjustment
 from tests._input_cases import LABELS, assert_matrix, long_data
 
 REFERENCES = [
@@ -90,7 +90,7 @@ def test_unequal_group_sizes_and_variances_match_external_reference(
     if kwargs.get("p_adjust"):
         triangle = np.triu_indices(len(samples), 1)
         values = expected.to_numpy(copy=True)
-        values[triangle] = multipletests(values[triangle], method=kwargs["p_adjust"])[1]
+        values[triangle] = reference_adjustment(values[triangle], kwargs["p_adjust"])
         values[(triangle[1], triangle[0])] = values[triangle]
         expected = pd.DataFrame(values, index=LABELS, columns=LABELS)
 
@@ -117,7 +117,7 @@ def test_median_adjustments_match_known_above_median_counts(sort, adjustment):
         for i, j in zip(*triangle)
     ]
     expected = np.eye(4)
-    expected[triangle] = multipletests(raw, method=adjustment)[1] if adjustment else raw
+    expected[triangle] = reference_adjustment(raw, adjustment) if adjustment else raw
     expected[(triangle[1], triangle[0])] = expected[triangle]
     expected = pd.DataFrame(expected, index=labels, columns=labels)
 

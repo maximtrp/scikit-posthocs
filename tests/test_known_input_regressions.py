@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
 import scikit_posthocs as sp
+from tests._adjustment_reference import reference_adjustment
 from tests._input_cases import LABELS, assert_matrix, block_input, independent_samples, long_data
 
 
@@ -90,7 +90,7 @@ def test_many_to_one_column_names_match_external_reference(
     else:
         kwargs["p_adjust"] = "holm"
         raw_pvalues = [stats.mannwhitneyu(sample, samples[0]).pvalue for sample in samples[1:]]
-        pvalues = multipletests(raw_pvalues, method="holm")[1]
+        pvalues = reference_adjustment(raw_pvalues, "holm")
 
     actual = function(
         data,

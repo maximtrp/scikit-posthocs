@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import wilcoxon
-from statsmodels.stats.multitest import multipletests
 
 from scikit_posthocs import posthoc_wilcoxon
+from tests._adjustment_reference import reference_adjustment
 
 
 @pytest.mark.parametrize(
@@ -49,7 +49,7 @@ def test_wilcoxon_group_sort_preserves_subject_pairs(sort, input_type, method, a
         wilcoxon(samples[i], samples[j], method=method).pvalue for i, j in [(0, 1), (0, 2), (1, 2)]
     ]
     if adjust:
-        expected = multipletests(expected, method=adjust)[1]
+        expected = reference_adjustment(expected, adjust)
     actual = posthoc_wilcoxon(data, sort=sort, method=method, p_adjust=adjust, **kwargs)
     for (i, j), p_value in zip([(0, 1), (0, 2), (1, 2)], expected):
         np.testing.assert_allclose(actual.loc[labels[i], labels[j]], p_value)

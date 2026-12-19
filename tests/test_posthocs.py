@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.axes as ma
 from pandas import DataFrame, Series
+from tests._adjustment_reference import reference_adjustment
 from tests._datasets import exercise
 
 if os.environ.get("DISPLAY", "") == "":
@@ -1724,8 +1725,6 @@ class TestPosthocs(unittest.TestCase):
         self.assertTrue(np.allclose(results, r_results, atol=1e-6))
 
     def test_posthoc_median(self):
-        from statsmodels.stats.multitest import multipletests
-
         # PMCMRplus::medianAllPairsTest(p.adjust.method="none") reference.
         r_results = np.array(
             [
@@ -1741,7 +1740,7 @@ class TestPosthocs(unittest.TestCase):
         adjusted = sp.posthoc_median(self.new_x, p_adjust="holm")
         self.assertTrue(np.allclose(np.diag(adjusted), 1.0))
         triangle = np.triu_indices(3, 1)
-        expected_adjusted = multipletests(r_results[triangle], method="holm")[1]
+        expected_adjusted = reference_adjustment(r_results[triangle], "holm")
         np.testing.assert_allclose(
             adjusted.to_numpy()[triangle], expected_adjusted, rtol=1e-6, atol=0
         )

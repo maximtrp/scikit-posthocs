@@ -1,35 +1,34 @@
 import numpy as np
 import pytest
-from statsmodels.stats.multitest import multipletests
 
 import scikit_posthocs as sp
 from scikit_posthocs._adjustment import adjust_pvalues
+from tests._adjustment_reference import DEFINITIONS, reference_adjustment
 
-DOCUMENTED = [
-    "bonferroni",
-    "sidak",
-    "holm-sidak",
-    "holm",
-    "simes-hochberg",
-    "hommel",
-    "fdr_bh",
-    "fdr_by",
-    "fdr_tsbh",
-    "fdr_tsbky",
-]
-ALIASES = [
-    *["b", "bonf", "s", "h", "hs", "sh", "ho", "fdr_i", "fdr_p", "fdri", "fdrp"],
-    *["fdr_n", "fdr_c", "fdrn", "fdrcorr", "fdr_2sbh", "fdr_2sbky", "fdr_twostage", "fdr_gbs"],
-]
+ALIASES = {
+    "bonferroni": ["b", "bonf"],
+    "sidak": ["s"],
+    "holm": ["h"],
+    "holm-sidak": ["hs"],
+    "simes-hochberg": ["sh"],
+    "hommel": ["ho"],
+    "fdr_bh": ["fdr_i", "fdr_p", "fdri", "fdrp"],
+    "fdr_by": ["fdr_n", "fdr_c", "fdrn", "fdrcorr"],
+    "fdr_tsbh": ["fdr_2sbh"],
+    "fdr_tsbky": ["fdr_2sbky", "fdr_twostage"],
+}
 
 
-def assert_matches_statsmodels(p_values, method):
-    with np.errstate(divide="ignore"):
-        expected = multipletests(p_values, method=method)[1]
-    np.testing.assert_allclose(adjust_pvalues(p_values, method), expected, rtol=1e-13, atol=0)
+def assert_matches_definition(p_values, method):
+    np.testing.assert_allclose(
+        adjust_pvalues(p_values, method),
+        reference_adjustment(p_values, method),
+        rtol=1e-13,
+        atol=0,
+    )
 
 
-@pytest.mark.parametrize("method", DOCUMENTED + ALIASES)
+@pytest.mark.parametrize("method", DEFINITIONS)
 @pytest.mark.parametrize(
     "p_values",
     [
@@ -46,26 +45,49 @@ def assert_matches_statsmodels(p_values, method):
         [0.05 / 1.05, 0.05, 0.025, 0.05 / 3, 0.0125, 0.01],
     ],
 )
-def test_adjustment_matches_statsmodels_at_boundaries(method, p_values):
-    assert_matches_statsmodels(np.array(p_values), method)
+def test_adjustment_matches_definition_at_boundaries(method, p_values):
+    assert_matches_definition(np.array(p_values), method)
 
 
-@pytest.mark.parametrize("method", [*DOCUMENTED, "fdr_gbs"])
-def test_adjustment_matches_statsmodels_for_random_families(method):
+@pytest.mark.parametrize("method", DEFINITIONS)
+def test_adjustment_matches_definition_for_random_families(method):
     rng = np.random.default_rng(731)
     for size in (1, 2, 3, 6, 10, 45):
         for _ in range(20):
             p_values = rng.uniform(size=size) ** rng.integers(1, 6)
-            assert_matches_statsmodels(p_values, method)
-            assert_matches_statsmodels(p_values.round(1), method)
+            assert_matches_definition(p_values, method)
+            assert_matches_definition(p_values.round(1), method)
 
 
-@pytest.mark.parametrize("method", DOCUMENTED)
-def test_adjustment_propagates_undefined_p_values_like_statsmodels(method):
-    assert_matches_statsmodels(np.array([0.01, np.nan, 0.3, 0.02]), method)
+@pytest.mark.parametrize(
+    ("method", "alias"), [(method, alias) for method in ALIASES for alias in ALIASES[method]]
+)
+def test_adjustment_aliases_select_the_same_method(method, alias):
+    p_values = np.array([0.001, 0.012, 0.02, 0.2, 0.6])
+    np.testing.assert_array_equal(adjust_pvalues(p_values, alias), adjust_pvalues(p_values, method))
 
 
-@pytest.mark.parametrize("method", [*DOCUMENTED, "fdr_gbs"])
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("bonferroni", [0.04, np.nan, 1.0, 0.08]),
+        ("sidak", [0.03940399, np.nan, 0.7599, 0.07763184]),
+        ("holm", [0.04, np.nan, 0.6, 0.06]),
+        ("holm-sidak", [0.03940399, np.nan, 0.51, 0.058808]),
+        ("simes-hochberg", [np.nan] * 4),
+        ("hommel", [np.nan] * 4),
+        ("fdr_bh", [np.nan] * 4),
+        ("fdr_by", [np.nan] * 4),
+        ("fdr_tsbh", [np.nan] * 4),
+        ("fdr_tsbky", [np.nan] * 4),
+    ],
+)
+def test_adjustment_propagates_undefined_p_values(method, expected):
+    actual = adjust_pvalues(np.array([0.01, np.nan, 0.3, 0.02]), method)
+    np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=0)
+
+
+@pytest.mark.parametrize("method", DEFINITIONS)
 def test_adjustment_handles_no_comparisons_and_unit_p_values_without_warnings(method):
     with np.errstate(all="raise"):
         np.testing.assert_array_equal(adjust_pvalues(np.array([]), method), [])
