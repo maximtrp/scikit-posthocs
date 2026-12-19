@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
 import scikit_posthocs as sp
+from tests._adjustment_reference import reference_adjustment
 
 
 @pytest.fixture
@@ -190,15 +190,15 @@ def test_control_samples_and_output_labels(
         assert calls == [True]
         pvalues = [0.13, 0.47]
     else:
-        pvalues = multipletests(
+        pvalues = reference_adjustment(
             [
                 stats.mannwhitneyu(
                     samples[labels.index(t)], samples[control_position], alternative="less"
                 ).pvalue
                 for t in treatments
             ],
-            method="holm",
-        )[1]
+            "holm",
+        )
     if to_matrix:
         order = aggregate_order if sort else labels
         assert actual.index.tolist() == order
