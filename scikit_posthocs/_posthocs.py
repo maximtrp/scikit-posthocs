@@ -2307,6 +2307,8 @@ def posthoc_mannwhitney(
 
     if p_adjust:
         vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
+        if one_sided:
+            vs[tri_lower] = adjust_pvalues(vs[tri_lower], p_adjust)
 
     if not one_sided:
         vs[tri_lower] = np.transpose(vs)[tri_lower]
