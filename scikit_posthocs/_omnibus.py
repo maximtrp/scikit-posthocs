@@ -111,7 +111,8 @@ def test_mackwolfe(
 
     if not sort:
         x[_group_col] = _order_by_appearance(x[_group_col])
-    x.sort_values(by=[_group_col], ascending=True, inplace=True)
+    # Seeded permutations are reproducible only if the sort keeps the row order within groups.
+    x.sort_values(by=[_group_col], ascending=True, inplace=True, kind="stable")
 
     k = x[_group_col].unique().size
 
