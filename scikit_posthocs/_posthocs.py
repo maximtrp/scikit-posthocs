@@ -7,8 +7,8 @@ import numpy as np
 from numpy.typing import ArrayLike
 import scipy.stats as ss
 from scipy import integrate, special
-from statsmodels.stats.multitest import multipletests
 from pandas import DataFrame, Series, MultiIndex, concat
+from scikit_posthocs._adjustment import adjust_pvalues
 
 
 def __numeric_array(values: Series) -> np.ndarray:
@@ -331,8 +331,7 @@ def posthoc_conover(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     p_adjust : str, optional
-        Method for adjusting p values. See `statsmodels.sandbox.stats.multicomp`
-        for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -413,7 +412,7 @@ def posthoc_conover(
     vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=n - x_len)
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
 
@@ -449,8 +448,7 @@ def posthoc_dunn(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     p_adjust : str, optional
-        Method for adjusting p values. See `statsmodels.sandbox.stats.multicomp`
-        for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -522,7 +520,7 @@ def posthoc_dunn(
     vs[tri_upper] = 2.0 * ss.norm.sf(np.abs(z_values))
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -839,8 +837,7 @@ def posthoc_conover_friedman(
         If True, sort data by block and group columns.
 
     p_adjust : str, optional
-        Method for adjusting p values. See statsmodels.sandbox.stats.multicomp
-        for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -920,7 +917,7 @@ def posthoc_conover_friedman(
             t_values = differences / np.sqrt(A) / np.sqrt(B)
             vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=df)
             if p_adjust is not None:
-                vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+                vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
         vs[tri_lower] = vs.T[tri_lower]
         np.fill_diagonal(vs, 1)
         return DataFrame(vs, index=groups, columns=groups)
@@ -959,7 +956,7 @@ def posthoc_conover_friedman(
             vs[i, j] = compare_stats(i, j)
 
         if p_adjust is not None:
-            vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+            vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -1132,7 +1129,7 @@ def posthoc_siegel_friedman(
         If True, sort data by block and group columns.
 
     p_adjust : str, optional
-        Method for adjusting p values. See statsmodels.sandbox.stats.multicomp for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -1185,7 +1182,7 @@ def posthoc_siegel_friedman(
         z_values = differences / np.sqrt(k * (k + 1.0) / (6.0 * n))
         vs[tri_upper] = np.minimum(2.0 * ss.norm.sf(np.abs(z_values)), 1.0)
         if p_adjust:
-            vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+            vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
         vs[tri_lower] = vs.T[tri_lower]
         np.fill_diagonal(vs, 1)
         return DataFrame(vs, index=groups, columns=groups)
@@ -1216,7 +1213,7 @@ def posthoc_siegel_friedman(
     vs[vs > 1] = 1.0
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -1410,8 +1407,7 @@ def posthoc_durbin(
         If True, sort data by block and group columns.
 
     p_adjust : str, optional
-        Method for adjusting p values. See statsmodels.sandbox.stats.multicomp
-        for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -1467,7 +1463,7 @@ def posthoc_durbin(
         differences = np.abs(rank_sums[tri_upper[0]] - rank_sums[tri_upper[1]])
         vs[tri_upper] = 2.0 * ss.t.sf(np.abs(differences / denom), df=df)
         if p_adjust:
-            vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+            vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
         vs[tri_lower] = vs.T[tri_lower]
         np.fill_diagonal(vs, 1)
         return DataFrame(vs, index=groups, columns=groups)
@@ -1507,7 +1503,7 @@ def posthoc_durbin(
         vs[i, j] = compare_stats(i, j)
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -1551,7 +1547,7 @@ def posthoc_anderson(
         If True, sort data by block and group columns.
 
     p_adjust : str, optional
-        Method for adjusting p values. See statsmodels.sandbox.stats.multicomp for details. Available methods are:
+        Method for adjusting p values. Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
         'holm-sidak' : step-down method using Sidak adjustments
@@ -1608,7 +1604,7 @@ def posthoc_anderson(
         vs[i, j] = result.pvalue if hasattr(result, "pvalue") else result[2]
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -1680,7 +1676,6 @@ def posthoc_quade(
 
     p_adjust : str, optional
         Method for adjusting p values.
-        See statsmodels.sandbox.stats.multicomp for details.
         Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
@@ -1763,7 +1758,7 @@ def posthoc_quade(
             statistics = np.abs(S[tri_upper[0]] - S[tri_upper[1]]) / denom
             vs[tri_upper] = 2.0 * ss.norm.sf(np.abs(statistics))
         if p_adjust:
-            vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+            vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
         vs[tri_lower] = vs.T[tri_lower]
         np.fill_diagonal(vs, 1)
         return DataFrame(vs, index=groups, columns=groups)
@@ -1812,7 +1807,7 @@ def posthoc_quade(
             vs[i, j] = compare_stats_norm(i, j)
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -1850,7 +1845,6 @@ def posthoc_vanwaerden(
 
     p_adjust : str, optional
         Method for adjusting p values.
-        See statsmodels.sandbox.stats.multicomp for details.
         Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
@@ -1920,7 +1914,7 @@ def posthoc_vanwaerden(
     vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=n - k)
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -2057,7 +2051,6 @@ def posthoc_ttest(
 
     p_adjust : str, optional
         Method for adjusting p values.
-        See statsmodels.sandbox.stats.multicomp for details.
         Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
@@ -2138,7 +2131,7 @@ def posthoc_ttest(
             vs[i, j] = ss.ttest_ind(samples[i], samples[j], equal_var=equal_var)[1]
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -2242,7 +2235,6 @@ def posthoc_mannwhitney(
 
     p_adjust : str, optional
         Method for adjusting p values.
-        See statsmodels.sandbox.stats.multicomp for details.
         Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
@@ -2314,9 +2306,7 @@ def posthoc_mannwhitney(
             )[1]
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-        if one_sided:
-            vs[tri_lower] = multipletests(vs[tri_lower], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     if not one_sided:
         vs[tri_lower] = np.transpose(vs)[tri_lower]
@@ -2372,7 +2362,6 @@ def posthoc_wilcoxon(
 
     p_adjust : str, optional
         Method for adjusting p values.
-        See statsmodels.sandbox.stats.multicomp for details.
         Available methods are:
         'bonferroni' : one-step correction
         'sidak' : one-step correction
@@ -2448,7 +2437,7 @@ def posthoc_wilcoxon(
         )[1]
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
     return DataFrame(vs, index=groups, columns=groups)
@@ -3096,8 +3085,8 @@ def posthoc_lsd(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     p_adjust : str, optional
-        Method for adjusting p values. See `statsmodels.sandbox.stats.multicomp`
-        for details. Left as `None` (the default), this reproduces Fisher's
+        Method for adjusting p values. See `posthoc_dunn`
+        for the available methods. Left as `None` (the default), this reproduces Fisher's
         *protected* LSD test, which is only valid when applied after a
         significant omnibus ANOVA F-test.
 
@@ -3152,7 +3141,7 @@ def posthoc_lsd(
     vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=n - k)
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -3375,8 +3364,8 @@ def posthoc_median(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     p_adjust : str, optional
-        Method for adjusting p values. See `statsmodels.sandbox.stats.multicomp`
-        for details.
+        Method for adjusting p values. See `posthoc_dunn`
+        for the available methods.
 
     sort : bool, optional
         If True, sort data by group columns.
@@ -3438,7 +3427,7 @@ def posthoc_median(
         vs[i, j] = compare(groups[i], groups[j])
 
     if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
+        vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
@@ -3486,7 +3475,7 @@ def posthoc_steel(
 
     p_adjust : str, optional
         Method for adjusting p values across the treatment-vs-control
-        comparisons. See `statsmodels.sandbox.stats.multicomp` for details.
+        comparisons. See `posthoc_dunn` for the available methods.
 
     sort : bool, optional
         Specifies whether to sort DataFrame by group_col or not.
@@ -3536,7 +3525,7 @@ def posthoc_steel(
     )
 
     if p_adjust:
-        pvals = multipletests(pvals, method=p_adjust)[1]
+        pvals = adjust_pvalues(pvals, p_adjust)
 
     multi_index = MultiIndex.from_product([[control], treatment_data.index.tolist()])
     steel_sr = Series(pvals, index=multi_index)
@@ -3618,7 +3607,7 @@ def posthoc_demsar(
 
     p_adjust : str, optional
         Method for adjusting p values across the treatment-vs-control
-        comparisons. See `statsmodels.sandbox.stats.multicomp` for details.
+        comparisons. See `posthoc_dunn` for the available methods.
 
     melted : bool, optional
         Specifies if data are given as melted columns "y", "blocks", and
@@ -3678,7 +3667,7 @@ def posthoc_demsar(
             else:
                 pvals = ss.norm.cdf(zvals)
             if p_adjust:
-                pvals = multipletests(pvals, method=p_adjust)[1]
+                pvals = adjust_pvalues(pvals, p_adjust)
             demsar_sr = Series(pvals, index=MultiIndex.from_product([[control], treatments]))
             if not to_matrix:
                 return demsar_sr
@@ -3714,7 +3703,7 @@ def posthoc_demsar(
         pvals = ss.norm.cdf(zvals)
 
     if p_adjust:
-        pvals = multipletests(pvals, method=p_adjust)[1]
+        pvals = adjust_pvalues(pvals, p_adjust)
 
     multi_index = MultiIndex.from_product([[control], treatments])
     demsar_sr = Series(pvals, index=multi_index)

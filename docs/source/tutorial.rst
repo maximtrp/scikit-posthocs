@@ -7,6 +7,8 @@ Parametric ANOVA with post hoc tests
 Here is a simple example of the one-way analysis of variance (ANOVA) with post hoc tests used to compare *sepal width* means of three groups (three iris species) in *iris* dataset.
 
 To begin, we will import the dataset using statsmodels ``get_rdataset()`` method.
+Statsmodels is not a dependency of this package, so install it separately to run
+these examples.
 
 .. code:: python
 

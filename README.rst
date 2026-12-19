@@ -141,7 +141,6 @@ Dependencies
 ------------
 
 - `NumPy and SciPy packages <https://www.scipy.org/>`_
-- `Statsmodels <http://statsmodels.sourceforge.net/>`_
 - `Pandas <http://pandas.pydata.org/>`_
 - `Matplotlib <https://matplotlib.org/>`_
 - `Seaborn <https://seaborn.pydata.org/>`_
@@ -149,7 +148,7 @@ Dependencies
 Compatibility
 -------------
 
-Package is only compatible with Python 3.
+Package is compatible with Python 3.11 and newer.
 
 Install
 -------
@@ -184,6 +183,8 @@ groups (three iris species) in *iris* dataset.
 
 To begin, we will import the dataset using statsmodels
 ``get_rdataset()`` method.
+Statsmodels is not a dependency of this package, so install it separately to run
+these examples.
 
 .. code:: python
 

@@ -590,7 +590,7 @@ class TestPosthocs(unittest.TestCase):
         results = sp.posthoc_nemenyi(
             self.df, val_col="pulse", group_col="kind", dist="tukey"
         ).values
-        self.assertTrue(np.allclose(results, r_results, atol=1.0e-3))
+        np.testing.assert_allclose(results, r_results, rtol=1e-5, atol=0)
 
     def test_posthoc_nemenyi_tukey_warns_on_ties(self):
         data = [[1, 1, 2], [2, 3, 3], [4, 4, 5]]
@@ -1530,9 +1530,10 @@ class TestPosthocs(unittest.TestCase):
             self.df.sort_index(),
             val_col="pulse",
             group_col="kind",
+            method="approx",
             p_adjust="bonferroni",
         )
-        self.assertTrue(np.allclose(results, r_results, atol=1e-4))
+        np.testing.assert_allclose(results, r_results, rtol=1e-5, atol=0)
 
     def test_posthoc_scheffe(self):
         r_results = np.array(

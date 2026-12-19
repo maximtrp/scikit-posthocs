@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python-version: ["3.9", "3.14"]
+        python-version: ["3.11", "3.15"]
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python ${{ matrix.python-version }}
@@ -35,3 +35,35 @@ jobs:
       with:
         project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
         coverage-reports: coverage.xml
+
+  pandas-compatibility:
+    name: pandas ${{ matrix.pandas }} (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pandas: "1.5.3"
+            python-version: "3.11"
+            numpy: "<2"
+          - pandas: "2.0.3"
+            python-version: "3.11"
+            numpy: "<2"
+          - pandas: "2.2.3"
+            python-version: "3.12"
+          - pandas: "3.*"
+            python-version: "3.13"
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: 'pip'
+    - name: Install dependencies with pandas ${{ matrix.pandas }}
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install ".[test]" "pandas==${{ matrix.pandas }}" "numpy${{ matrix.numpy }}"
+    - name: Testing full suite with pandas ${{ matrix.pandas }}
+      run: |
+        pytest .
