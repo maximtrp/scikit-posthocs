@@ -225,3 +225,120 @@ def test_mackwolfe_unknown_peak_matches_every_permutation(monkeypatch, sizes, va
 
     assert signed_square(actual) == pytest.approx(float(observed), abs=1e-12)
     assert p_value == pytest.approx((exceedances + 1) / (count + 1), abs=1e-12)
+
+
+def samples_with_ordered_range(statistic, sizes):
+    """Unit pooled variance and equal means, except for a larger last one."""
+    residuals = [np.arange(size) - (size - 1) / 2 for size in sizes]
+    df = sum(sizes) - len(sizes)
+    scale = math.sqrt(df / sum(np.sum(residual**2) for residual in residuals))
+    last = statistic * math.sqrt((1 / max(sizes[:-1]) + 1 / sizes[-1]) / 2)
+    means = [0] * (len(sizes) - 1) + [last]
+    return [mean + scale * residual for mean, residual in zip(means, residuals)]
+
+
+def check_ordered_range(statistic, sizes, expected, **tolerance):
+    p_value, actual, df = sp.test_osrt(samples_with_ordered_range(statistic, sizes))
+    assert actual == pytest.approx(statistic)
+    assert df == sum(sizes) - len(sizes)
+    assert p_value == pytest.approx(expected, **tolerance)
+
+
+@pytest.mark.parametrize(
+    ("k", "size", "critical_value"),
+    [
+        (5, 2, 5.000),
+        (5, 3, 4.180),
+        (3, 6, 3.206),
+        (4, 6, 3.548),
+        (5, 5, 3.840),
+        (3, 11, 3.070),
+        (6, 6, 3.948),
+        (8, 6, 4.197),
+    ],
+)
+def test_osrt_reproduces_the_published_critical_values(k, size, critical_value):
+    check_ordered_range(critical_value, [size] * k, 0.05, abs=3e-4)
+
+
+def integrate_over_sigma(conditional_sf, df):
+    """Integrate over the pooled standard deviation on a log scale, which keeps tiny tails."""
+    nodes, weights = np.polynomial.legendre.leggauss(60)
+    low, high = np.log(stats.chi2.ppf([1e-14, 1 - 1e-14], df)) / 2
+    log_chi = (high - low) / 2 * nodes + (high + low) / 2
+    chi = np.exp(log_chi)
+    density = weights * (high - low) / 2 * chi * stats.chi.pdf(chi, df)
+    sigmas = chi / math.sqrt(df)
+    return sum(weight * conditional_sf(sigma) for weight, sigma in zip(density, sigmas))
+
+
+def equal_sizes_ordered_range_sf(statistic, k, df):
+    """Follow the smallest mean so far, whose range is first reached by each new mean."""
+    z, step = np.linspace(-9, 9, 1201, retstep=True)
+    density = stats.norm.pdf(z)
+
+    def conditional_sf(sigma):
+        smallest, reached = density, 0
+        reach = stats.norm.sf(z + statistic * sigma)
+        above = stats.norm.sf(z) - reach
+        for _ in range(k - 1):
+            reached += np.sum(smallest * reach) * step
+            higher = (np.cumsum(smallest[::-1])[::-1] - smallest / 2) * step
+            smallest = density * higher + smallest * above
+        return reached
+
+    return integrate_over_sigma(conditional_sf, df)
+
+
+@pytest.mark.parametrize("statistic", [1.5, 4, 8, 14])
+@pytest.mark.parametrize(("k", "size"), [(3, 3), (4, 8), (6, 2), (9, 4)])
+def test_osrt_matches_the_exact_distribution_for_equal_sizes(k, size, statistic):
+    expected = equal_sizes_ordered_range_sf(statistic, k, k * (size - 1))
+    check_ordered_range(statistic, [size] * k, expected, rel=5e-3)
+
+
+def three_groups_ordered_range_sf(statistic, sizes, df):
+    z, step = np.linspace(-9, 9, 301, retstep=True)
+    density = stats.norm.pdf(z) * step
+    nodes, weights = np.polynomial.legendre.leggauss(100)
+    roots = np.sqrt(sizes)
+    first = z / roots[0]
+
+    def conditional_sf(sigma):
+        def limit(i, j):
+            return statistic * sigma * math.sqrt((1 / sizes[i] + 1 / sizes[j]) / 2)
+
+        second_limit = (first + limit(0, 1)) * roots[1]
+        half_width = (np.clip(second_limit, -9, 9) + 9) / 2
+        second = half_width[:, None] * (nodes + 1) - 9
+        third_limit = np.minimum(first[:, None] + limit(0, 2), second / roots[1] + limit(1, 2))
+        third = (stats.norm.pdf(second) * stats.norm.sf(third_limit * roots[2])) @ weights
+        return np.sum(density * (stats.norm.sf(second_limit) + half_width * third))
+
+    return integrate_over_sigma(conditional_sf, df)
+
+
+@pytest.mark.parametrize("statistic", [1.5, 4, 8, 14])
+@pytest.mark.parametrize("sizes", [(3, 9, 5), (2, 30, 4), (25, 3, 3), (4, 4, 40), (2, 1, 3)])
+def test_osrt_matches_the_exact_distribution_for_unequal_sizes(sizes, statistic):
+    expected = three_groups_ordered_range_sf(statistic, sizes, sum(sizes) - 3)
+    check_ordered_range(statistic, sizes, expected, rel=5e-3)
+
+
+@pytest.mark.parametrize("alternative", ["greater", "less"])
+def test_osrt_of_two_groups_is_the_one_sided_t_test(alternative):
+    first, second = [1.0, 4.0, 2.0], [3.0, 5.0, 9.0, 4.0, 6.0]
+
+    actual = sp.test_osrt([first, second], alternative=alternative)[0]
+
+    expected = stats.ttest_ind(second, first, alternative=alternative).pvalue
+    assert actual == pytest.approx(expected, rel=1e-12)
+
+
+def test_osrt_is_deterministic_and_leaves_the_random_state_alone():
+    samples = samples_with_ordered_range(3.5, (4, 7, 5, 9))
+    state = np.random.get_state()[1].copy()
+
+    assert sp.test_osrt(samples) == sp.test_osrt(samples)
+
+    np.testing.assert_array_equal(np.random.get_state()[1], state)

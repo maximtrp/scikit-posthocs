@@ -295,8 +295,9 @@ def test_osrt_matches_largest_ordered_contrast(seed, alternative):
 
     actual = sp.test_osrt(design.data, sort=design.sort, alternative=alternative, **COLUMNS)
 
-    expected = [stats.studentized_range.sf(statistic, k, df), statistic, df]
-    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-10)
+    np.testing.assert_allclose(actual[1:], [statistic, df], rtol=1e-6, atol=1e-10)
+    expected = ref.ordered_range_sf(statistic, [len(sample) for sample in samples], df)
+    np.testing.assert_allclose(actual[0], expected, atol=5e-3)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
