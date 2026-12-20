@@ -71,6 +71,35 @@ def outliers_iqr(
         return arr[non_outlier_mask]
 
 
+def _outlier_statistic(values):
+    """Return the first maximum's position and studentized deviation.
+
+    Bound finite real vectors before computing both deviations and dispersion.
+    A midrange origin retains small representable differences on a large offset.
+    Computing the midpoint in halves also keeps opposite extremes from overflowing.
+    Other input shapes and types retain the historical NumPy calculation.
+    """
+    working = values
+    if (
+        values.ndim == 1
+        and values.size
+        and values.dtype.kind in "fiu"
+        and np.isfinite(values).all()
+    ):
+        working = values.astype(np.result_type(values.dtype, np.float64), copy=False)
+        # The midpoint and distances to it fit even when max - min would overflow.
+        origin = np.min(working) / 2 + np.max(working) / 2
+        shifted = working - origin
+        # A power-of-two frame needs no potentially unrepresentable scale factor.
+        # Nonconstant shifted values span at least 1/2 after scaling, so their
+        # dispersion cannot disappear through squaring.
+        exponent = int(np.frexp(np.max(np.abs(shifted)))[1])
+        working = np.ldexp(shifted, -exponent)
+    deviations = np.abs(working - np.mean(working))
+    selected = np.argmax(deviations)
+    return selected, deviations[selected] / np.std(working, ddof=1)
+
+
 def outliers_grubbs(
     x: Union[List, np.ndarray], hypo: bool = False, alpha: float = 0.05
 ) -> Union[np.ndarray, bool]:
@@ -115,10 +144,7 @@ def outliers_grubbs(
     [199.31, 199.53, 200.19, 200.82, 201.92, 201.95, 202.18]
     """
     arr = np.copy(x)
-    deviations = np.abs(arr - np.mean(arr))
-    ind = np.argmax(deviations)
-    val = deviations[ind]
-    G = val / np.std(arr, ddof=1)
+    ind, G = _outlier_statistic(arr)
     N = len(arr)
     t_value = t.ppf(1 - alpha / (2 * N), N - 2)
     result = G > (N - 1) / np.sqrt(N) * np.sqrt(t_value**2 / (N - 2 + t_value**2))
@@ -331,14 +357,12 @@ def outliers_gesd(
     for i in np.arange(outliers):
         active_indices = np.flatnonzero(active)
         active_data = data_proc[active_indices]
-        abs_d = np.abs(active_data - np.mean(active_data))
-
-        # R-value calculation
-        R = np.max(abs_d) / np.std(active_data, ddof=1)
-        rs[i] = R
+        # Rebuild the frame from the original active observations at every step.
+        # A frame fixed before removing a large outlier can erase a smaller one.
+        local, rs[i] = _outlier_statistic(active_data)
 
         # Remove the observation that maximizes |xi − xmean|
-        selected = active_indices[np.argmax(abs_d)]
+        selected = active_indices[local]
         removed[i] = sorted_positions[selected]
         removed_input[i] = selected
         active[selected] = False
