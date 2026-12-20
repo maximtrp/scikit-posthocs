@@ -1,3 +1,4 @@
+from numbers import Real
 from typing import Union, List
 import numpy as np
 from numpy.typing import ArrayLike
@@ -71,6 +72,33 @@ def outliers_iqr(
         return arr[non_outlier_mask]
 
 
+def _rescale(values):
+    """Center finite real vectors and scale them by a power of two to unit magnitude."""
+    if values.ndim != 1 or not values.size:
+        return values
+    if values.dtype.kind == "O" and all(isinstance(value, Real) for value in values):
+        values = values.astype(float)
+    if values.dtype.kind not in "fiu":
+        return values
+    working = values.astype(np.result_type(values.dtype, np.float64), copy=False)
+    low, high = np.min(working), np.max(working)
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return values
+    # Halving first keeps the midpoint finite; ldexp avoids an unrepresentable scale factor.
+    origin = low / 2 + high / 2
+    exponent = int(np.frexp(max(high - origin, origin - low))[1])
+    shifted = working - origin
+    return np.ldexp(shifted, -exponent, out=shifted)
+
+
+def _outlier_statistic(values):
+    """Return the first maximum's position and studentized deviation."""
+    working = _rescale(values)
+    deviations = np.abs(working - np.mean(working))
+    selected = np.argmax(deviations)
+    return selected, deviations[selected] / np.std(working, ddof=1)
+
+
 def outliers_grubbs(
     x: Union[List, np.ndarray], hypo: bool = False, alpha: float = 0.05
 ) -> Union[np.ndarray, bool]:
@@ -115,10 +143,7 @@ def outliers_grubbs(
     [199.31, 199.53, 200.19, 200.82, 201.92, 201.95, 202.18]
     """
     arr = np.copy(x)
-    deviations = np.abs(arr - np.mean(arr))
-    ind = np.argmax(deviations)
-    val = deviations[ind]
-    G = val / np.std(arr, ddof=1)
+    ind, G = _outlier_statistic(arr)
     N = len(arr)
     t_value = t.ppf(1 - alpha / (2 * N), N - 2)
     result = G > (N - 1) / np.sqrt(N) * np.sqrt(t_value**2 / (N - 2 + t_value**2))
@@ -197,7 +222,8 @@ def outliers_tietjen(
         E = np.sum((z[:-k_] - z[:-k_].mean()) ** 2) / np.sum((z - x_mean) ** 2)
         return E
 
-    e_x = tietjen(arr, k)
+    scaled = _rescale(arr)
+    e_x = tietjen(scaled, k)
     simulations = 10000
     e_norm = np.empty(simulations)
 
@@ -226,7 +252,7 @@ def outliers_tietjen(
         return result
     else:
         if result:
-            ind = np.argpartition(np.abs(arr - arr.mean()), -k)[-k:]
+            ind = np.argpartition(np.abs(scaled - scaled.mean()), -k)[-k:]
             return np.delete(arr, ind)
         else:
             return arr
@@ -331,14 +357,11 @@ def outliers_gesd(
     for i in np.arange(outliers):
         active_indices = np.flatnonzero(active)
         active_data = data_proc[active_indices]
-        abs_d = np.abs(active_data - np.mean(active_data))
-
-        # R-value calculation
-        R = np.max(abs_d) / np.std(active_data, ddof=1)
-        rs[i] = R
+        # Rescale the original values at every step: a removed outlier must not set the scale.
+        local, rs[i] = _outlier_statistic(active_data)
 
         # Remove the observation that maximizes |xi − xmean|
-        selected = active_indices[np.argmax(abs_d)]
+        selected = active_indices[local]
         removed[i] = sorted_positions[selected]
         removed_input[i] = selected
         active[selected] = False
