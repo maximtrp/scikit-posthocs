@@ -95,8 +95,10 @@ def adjust_pvalues(p_values: np.ndarray, method: str) -> np.ndarray:
     if adjust is None:
         raise ValueError(f"p_adjust method {method!r} is not recognized")
     p = np.asarray(p_values, dtype=float)
-    order = np.argsort(p)
-    adjusted = np.empty_like(p)
+    # Undefined p-values are not tests, so they neither count nor affect the others.
+    defined = np.flatnonzero(~np.isnan(p))
+    order = defined[np.argsort(p[defined])]
+    adjusted = np.full_like(p, np.nan)
     # A p-value of one gives log(0) or 1 / 0, whose infinite limits are correct.
     with np.errstate(divide="ignore"):
         adjusted[order] = np.minimum(adjust(p[order]), 1.0)

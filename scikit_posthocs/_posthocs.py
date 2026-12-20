@@ -33,6 +33,22 @@ def __as_numeric(values: Series) -> Series:
     return values
 
 
+def __group_samples(values: Series, labels: Series, dropna: bool = False) -> list[np.ndarray]:
+    """Split values in the order of ``labels.unique()``."""
+    # pandas 1.5 cannot look up some label types, such as timedelta, with get_group.
+    codes, uniques = labels.factorize()
+    samples = [values[codes == code] for code in range(len(uniques))]
+    return [__numeric_array(sample.dropna() if dropna else sample) for sample in samples]
+
+
+def __spanned_means(means: np.ndarray, first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Count the means from one group to another, with all means tied with either of them."""
+    tolerance = 4 * np.finfo(float).eps * np.max(np.abs(means))
+    lowest = np.minimum(means[first], means[second]) - tolerance
+    highest = np.maximum(means[first], means[second]) + tolerance
+    return np.sum((means >= lowest[:, None]) & (means <= highest[:, None]), axis=1)
+
+
 def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndarray:
     if np.issubdtype(larger.dtype, np.signedinteger):
         # Unsigned subtraction represents the full nonnegative signed range exactly.
@@ -43,6 +59,20 @@ def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndar
 def __paired_differences(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     magnitudes = __nonnegative_difference(np.maximum(x, y), np.minimum(x, y))
     return np.where(x >= y, 1.0, -1.0) * magnitudes
+
+
+def __within_group_variance(scores: Series, groups: Series) -> float:
+    grouped = scores.groupby(groups, observed=True)
+    counts = grouped.count()
+    return np.sum(grouped.var(ddof=0) * counts) / (len(scores) - len(counts))
+
+
+def __studentized(differences: np.ndarray, variances: np.ndarray) -> np.ndarray:
+    """Without residual variation, any difference is decisive and equality is no evidence."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        statistics = differences / np.sqrt(variances)
+    limits = np.where(np.isclose(differences, 0.0, atol=1e-12), 0.0, np.inf)
+    return np.where(np.equal(variances, 0.0), limits, statistics)
 
 
 def __validate_n_permutations(value: int, name: str) -> int:
@@ -411,24 +441,9 @@ def posthoc_conover(
 
     ranks = x[_val_col].rank()
     x_ranks_avg = ranks.groupby(x[_group_col], observed=True).mean()
-    x_ranks_sum = ranks.groupby(x[_group_col], observed=True).sum()
-
-    # ties
-    vals = ranks.value_counts(sort=False).to_numpy()
-    tie_sum = np.sum(vals**3 - vals)
-    tie_sum = 0 if not tie_sum else tie_sum
-    x_ties = np.min([1.0, 1.0 - tie_sum / (n**3.0 - n)])
 
     group_lens = x_lens.reindex(x_groups_unique).to_numpy()
     rank_means = x_ranks_avg.reindex(x_groups_unique).to_numpy()
-    rank_sums = x_ranks_sum.reindex(x_groups_unique).to_numpy()
-    h = (12.0 / (n * (n + 1.0))) * np.sum(rank_sums**2 / group_lens) - 3.0 * (n + 1.0)
-    h_cor = h / x_ties
-
-    if x_ties == 1:
-        S2 = n * (n + 1.0) / 12.0
-    else:
-        S2 = (1.0 / (n - 1.0)) * (np.sum(ranks**2.0) - (n * (((n + 1.0) ** 2.0) / 4.0)))
 
     vs = np.zeros((x_len, x_len))
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -437,8 +452,7 @@ def posthoc_conover(
 
     diff = np.abs(rank_means[tri_upper[0]] - rank_means[tri_upper[1]])
     B = 1.0 / group_lens[tri_upper[0]] + 1.0 / group_lens[tri_upper[1]]
-    D = (n - 1.0 - h_cor) / (n - x_len)
-    t_values = diff / np.sqrt(S2 * B * D)
+    t_values = __studentized(diff, __within_group_variance(ranks, x[_group_col]) * B)
     vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=n - x_len)
 
     if p_adjust:
@@ -913,13 +927,13 @@ def posthoc_conover_friedman(
 
     def compare_stats(i, j):
         dif = np.abs(R.loc[groups[i]] - R.loc[groups[j]])
-        tval = dif / np.sqrt(A) / np.sqrt(B)
-        pval = 2.0 * ss.t.sf(np.abs(tval), df=(m * n * k - k - n + 1)).item()
+        tval = __studentized(dif, variance)
+        pval = 2.0 * ss.t.sf(np.abs(tval), df=df).item()
         return pval
 
     def compare_tukey(i, j):
         dif = np.abs(R.loc[groups[i]] - R.loc[groups[j]])
-        qval = np.sqrt(2.0) * dif / np.sqrt(A) / np.sqrt(B)
+        qval = np.sqrt(2.0) * __studentized(dif, variance)
         pval = ss.studentized_range.sf(qval, k, np.inf).item()
         return pval
 
@@ -929,22 +943,19 @@ def posthoc_conover_friedman(
         n, k = values.shape
         ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         rank_sums = ranks.sum(axis=0)
-        A1 = np.sum(ranks**2.0)
-        S2 = 1.0 / (k - 1.0) * (A1 - k * n * ((k + 1.0) ** 2.0) / 4.0)
-        T2 = np.sum((rank_sums - n * (k + 1.0) / 2.0) ** 2.0) / S2
-        df = n * k - k - n + 1.0
-        A = S2 * (2.0 * n * (k - 1.0)) / df
-        B = 1.0 - T2 / (n * (k - 1.0))
+        df = (n - 1.0) * (k - 1.0)
+        # Sums of midranks are exact, so perfect agreement gives exactly zero.
+        variance = 2.0 * (n * np.sum(ranks**2.0) - np.sum(rank_sums**2.0)) / df
 
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
         tri_lower = np.tril_indices(k, -1)
         differences = np.abs(rank_sums[tri_upper[0]] - rank_sums[tri_upper[1]])
         if p_adjust == "single-step":
-            q_values = np.sqrt(2.0) * differences / np.sqrt(A) / np.sqrt(B)
+            q_values = np.sqrt(2.0) * __studentized(differences, variance)
             vs[tri_upper] = ss.studentized_range.sf(q_values, k, np.inf)
         else:
-            t_values = differences / np.sqrt(A) / np.sqrt(B)
+            t_values = __studentized(differences, variance)
             vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=df)
             if p_adjust is not None:
                 vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
@@ -964,12 +975,8 @@ def posthoc_conover_friedman(
 
     x["mat"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     R = x.groupby(_group_col, observed=True)["mat"].sum()
-    A1 = (x["mat"] ** 2).sum()
-    m = 1
-    S2 = m / (m * k - 1.0) * (A1 - m * k * n * ((m * k + 1.0) ** 2.0) / 4.0)
-    T2 = 1.0 / S2 * (np.sum((R.to_numpy() - n * m * (m * k + 1.0) / 2.0) ** 2.0))
-    A = S2 * (2.0 * n * (m * k - 1.0)) / (m * n * k - k - n + 1.0)
-    B = 1.0 - T2 / (n * (m * k - 1.0))
+    df = (n - 1.0) * (k - 1.0)
+    variance = 2.0 * (n * np.sum(x["mat"] ** 2) - np.sum(R.to_numpy() ** 2)) / df
 
     vs = np.zeros((k, k))
     combs = it.combinations(range(k), 2)
@@ -1479,17 +1486,13 @@ def posthoc_durbin(
         b, t = values.shape
         ranks = ss.rankdata(values, axis=1, method="average").astype(float)
         rank_sums = ranks.sum(axis=0)
-        A = np.sum(ranks**2.0)
-        C = b * t * (t + 1.0) ** 2.0 / 4.0
-        D = np.sum(rank_sums**2.0) - b * C
-        T1 = (t - 1.0) / (A - C) * D
-        df = b * t - b - t + 1.0
-        denom = np.sqrt((A - C) * 2.0 * b / df * (1.0 - T1 / (b * (t - 1.0))))
+        df = (b - 1.0) * (t - 1.0)
+        variance = 2.0 * (b * np.sum(ranks**2.0) - np.sum(rank_sums**2.0)) / df
         vs = np.zeros((t, t))
         tri_upper = np.triu_indices(t, 1)
         tri_lower = np.tril_indices(t, -1)
         differences = np.abs(rank_sums[tri_upper[0]] - rank_sums[tri_upper[1]])
-        vs[tri_upper] = 2.0 * ss.t.sf(np.abs(differences / denom), df=df)
+        vs[tri_upper] = 2.0 * ss.t.sf(__studentized(differences, variance), df=df)
         if p_adjust:
             vs[tri_upper] = adjust_pvalues(vs[tri_upper], p_adjust)
         vs[tri_lower] = vs.T[tri_lower]
@@ -1502,7 +1505,7 @@ def posthoc_durbin(
 
     def compare_stats(i, j):
         dif = np.abs(rj[groups[i]] - rj[groups[j]])
-        tval = dif / denom
+        tval = __studentized(dif, variance)
         pval = 2.0 * ss.t.sf(np.abs(tval), df=df)
         return pval
 
@@ -1516,9 +1519,10 @@ def posthoc_durbin(
     A = (x["y_ranked"] ** 2).sum()
     C = (b * k * (k + 1) ** 2) / 4.0
     D = (rj.to_numpy() ** 2).sum() - r * C
-    T1 = (t - 1) / (A - C) * D
-    denom = np.sqrt(((A - C) * 2 * r) / (b * k - b - t + 1) * (1 - T1 / (b * (k - 1))))
     df = b * k - b - t + 1
+    # One fraction keeps the rank sums exact, so perfect agreement gives exactly zero.
+    residual = b * (k - 1) * (A - C) - (t - 1) * D
+    variance = 2.0 * r * residual / (b * (k - 1) * df)
 
     vs = np.zeros((t, t), dtype=float)
     combs = it.combinations(range(t), 2)
@@ -1608,8 +1612,7 @@ def posthoc_anderson(
 
     groups = x[_group_col].unique()
     k = groups.size
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(x_grouped.get_group(group).dropna()) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     vs = np.zeros((k, k), dtype=float)
     combs = it.combinations(range(k), 2)
 
@@ -1744,7 +1747,7 @@ def posthoc_quade(
 
     def compare_stats_t(i, j):
         dif = np.abs(S[groups[i]] - S[groups[j]])
-        tval = dif / denom
+        tval = __studentized(dif, variance)
         pval = 2.0 * ss.t.sf(np.abs(tval), df=(b - 1) * (k - 1))
         return pval
 
@@ -1765,13 +1768,12 @@ def posthoc_quade(
         scores = centered * weights[:, None]
         A = np.sum(scores**2.0)
         S = scores.sum(axis=0)
-        B = np.sum(S**2.0) / b
         vs = np.zeros((k, k))
         tri_upper = np.triu_indices(k, 1)
         tri_lower = np.tril_indices(k, -1)
         if dist == "t":
-            denom = np.sqrt(2.0 * b * (A - B) / ((b - 1.0) * (k - 1.0)))
-            statistics = np.abs(S[tri_upper[0]] - S[tri_upper[1]]) / denom
+            variance = 2.0 * (b * A - np.sum(S**2.0)) / ((b - 1.0) * (k - 1.0))
+            statistics = __studentized(np.abs(S[tri_upper[0]] - S[tri_upper[1]]), variance)
             vs[tri_upper] = 2.0 * ss.t.sf(np.abs(statistics), df=(b - 1) * (k - 1))
         else:
             # Var(S_i - S_j) = 2 A / (k - 1) under H0, also with ties. A is 0 if every
@@ -1804,12 +1806,12 @@ def posthoc_quade(
     )
     q = Series(ranges, index=block_minima.index).rank()
     x["rr"] = x["r"] - (k + 1) / 2
-    block_weights = x[_block_id_col].map(q)
+    # Mapping categorical block labels gives categorical weights.
+    block_weights = x[_block_id_col].map(q).astype(float)
     x["s"] = x["rr"] * block_weights
 
     A = (x["s"] ** 2).sum()
     S = x.groupby(_group_col, observed=True)["s"].sum()
-    B = np.sum(S.to_numpy() ** 2) / b
 
     vs = np.zeros((k, k), dtype=float)
     combs = it.combinations(range(k), 2)
@@ -1819,7 +1821,7 @@ def posthoc_quade(
     vs[:, :] = 0
 
     if dist == "t":
-        denom = np.sqrt((2 * b * (A - B)) / ((b - 1) * (k - 1)))
+        variance = 2.0 * (b * A - np.sum(S.to_numpy() ** 2)) / ((b - 1.0) * (k - 1.0))
 
         for i, j in combs:
             vs[i, j] = compare_stats_t(i, j)
@@ -1925,8 +1927,6 @@ def posthoc_vanwaerden(
     grouped_scores = z_scores.groupby(x[_group_col], observed=True)
     aj = grouped_scores.sum().reindex(groups).to_numpy()
     nj = grouped_scores.count().reindex(groups).to_numpy()
-    s2 = (1.0 / (n - 1.0)) * (z_scores**2.0).sum()
-    sts = (1.0 / s2) * np.sum(aj**2.0 / nj)
     A = aj / nj
 
     vs = np.zeros((k, k), dtype=float)
@@ -1934,7 +1934,8 @@ def posthoc_vanwaerden(
     tri_lower = np.tril_indices(vs.shape[0], -1)
     differences = np.abs(A[tri_upper[0]] - A[tri_upper[1]])
     sample_factor = 1.0 / nj[tri_upper[0]] + 1.0 / nj[tri_upper[1]]
-    t_values = differences / np.sqrt(s2 * (n - 1.0 - sts) / (n - k) * sample_factor)
+    variance = __within_group_variance(z_scores, x[_group_col])
+    t_values = __studentized(differences, variance * sample_factor)
     vs[tri_upper] = 2.0 * ss.t.sf(np.abs(t_values), df=n - k)
 
     if p_adjust:
@@ -2123,7 +2124,7 @@ def posthoc_ttest(
     groups = x[_group_col].unique()
     k = groups.size
     xg = x.groupby(by=_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -2211,10 +2212,7 @@ def posthoc_tukey_hsd(
     x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
 
-    # Older pandas iterates ordered categoricals in category order even with
-    # sort=False. Extract samples in the same order as the output labels.
-    xg = x.groupby(_group_col, observed=True, sort=False)[_val_col]
-    results = ss.tukey_hsd(*[__numeric_array(xg.get_group(group)) for group in groups])
+    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col]))
 
     return DataFrame(results.pvalue, index=groups, columns=groups)
 
@@ -2304,8 +2302,7 @@ def posthoc_mannwhitney(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
     tri_upper = np.triu_indices(vs.shape[0], 1)
     tri_lower = np.tril_indices(vs.shape[0], -1)
     vs[:, :] = 0
@@ -2440,8 +2437,7 @@ def posthoc_wilcoxon(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
     # Empty list groups are dropped during conversion to long form, so count them in the input.
     group_sizes = [len(group) for group in a] if isinstance(a, list) else [len(s) for s in samples]
     if len(set(group_sizes)) > 1:
@@ -2825,8 +2821,7 @@ def posthoc_dscf(
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(x_grouped.get_group(group).dropna()) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     k = groups.size
 
     def compare(i, j):
@@ -3217,6 +3212,8 @@ def posthoc_snk(
     means are sorted in decreasing order), not the total number of groups.
     There is no separate p value adjustment argument, since the step-down
     procedure is itself the adjustment.
+    Groups with equal means all count as spanned, so the result does not
+    depend on the order of the groups.
 
     References
     ----------
@@ -3248,12 +3245,8 @@ def posthoc_snk(
     s2in = (1.0 / (n - k)) * np.sum(si * (ni - 1.0))
     df = n - k
 
-    # rank position of each group when means are sorted in decreasing order
     counts = __numeric_array(ni.reindex(groups))
     means = __numeric_array(xi.reindex(groups))
-    order = means.argsort()[::-1]
-    rank_pos = np.empty(k, dtype=int)
-    rank_pos[order] = np.arange(k)
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -3262,7 +3255,7 @@ def posthoc_snk(
 
     i, j = tri_upper
     q_values = (means[i] - means[j]) / np.sqrt((s2in / 2.0) * (1.0 / counts[i] + 1.0 / counts[j]))
-    nmeans = 1 + np.abs(rank_pos[i] - rank_pos[j])
+    nmeans = __spanned_means(means, i, j)
     vs[tri_upper] = ss.studentized_range.sf(np.abs(q_values), nmeans, df)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
@@ -3311,6 +3304,8 @@ def posthoc_duncan(
     `1 - (1 - p) ** (1 / (nmeans - 1))`, following Duncan (1955). There is no
     separate p value adjustment argument, since the step-down procedure is
     itself the adjustment.
+    Groups with equal means all count as spanned, so the result does not
+    depend on the order of the groups.
 
     References
     ----------
@@ -3341,9 +3336,6 @@ def posthoc_duncan(
     r = k / np.sum(1.0 / ni)
 
     means = __numeric_array(xi.reindex(groups))
-    order = means.argsort()[::-1]
-    rank_pos = np.empty(k, dtype=int)
-    rank_pos[order] = np.arange(k)
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -3352,7 +3344,7 @@ def posthoc_duncan(
 
     i, j = tri_upper
     t_values = (means[i] - means[j]) / np.sqrt(s2in / r)
-    nmeans = 1 + np.abs(rank_pos[i] - rank_pos[j])
+    nmeans = __spanned_means(means, i, j)
     p_values = ss.studentized_range.sf(np.abs(t_values), nmeans, df)
     with np.errstate(divide="ignore"):
         vs[tri_upper] = -np.expm1(np.log1p(-p_values) / (nmeans - 1))

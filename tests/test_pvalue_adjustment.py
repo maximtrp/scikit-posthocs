@@ -67,24 +67,36 @@ def test_adjustment_aliases_select_the_same_method(method, alias):
     np.testing.assert_array_equal(adjust_pvalues(p_values, alias), adjust_pvalues(p_values, method))
 
 
-@pytest.mark.parametrize(
-    ("method", "expected"),
-    [
-        ("bonferroni", [0.04, np.nan, 1.0, 0.08]),
-        ("sidak", [0.03940399, np.nan, 0.7599, 0.07763184]),
-        ("holm", [0.04, np.nan, 0.6, 0.06]),
-        ("holm-sidak", [0.03940399, np.nan, 0.51, 0.058808]),
-        ("simes-hochberg", [np.nan] * 4),
-        ("hommel", [np.nan] * 4),
-        ("fdr_bh", [np.nan] * 4),
-        ("fdr_by", [np.nan] * 4),
-        ("fdr_tsbh", [np.nan] * 4),
-        ("fdr_tsbky", [np.nan] * 4),
-    ],
-)
-def test_adjustment_propagates_undefined_p_values(method, expected):
-    actual = adjust_pvalues(np.array([0.01, np.nan, 0.3, 0.02]), method)
+@pytest.mark.parametrize("method", DEFINITIONS)
+@pytest.mark.parametrize("undefined", [[0], [4], [1, 3], [0, 1, 2, 3, 4]])
+def test_adjustment_ignores_undefined_p_values(method, undefined):
+    p_values = np.array([0.01, 0.2, 0.3, 0.02, 0.004])
+    p_values[undefined] = np.nan
+    defined = ~np.isnan(p_values)
+
+    with np.errstate(all="raise"):
+        actual = adjust_pvalues(p_values, method)
+
+    expected = np.full(5, np.nan)
+    if defined.any():
+        expected[defined] = reference_adjustment(p_values[defined], method)
     np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=0)
+
+
+@pytest.mark.parametrize("method", DEFINITIONS)
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_one_undefined_comparison_keeps_the_others(method):
+    samples = [[3.0] * 5, [3.0] * 5, [1.0, 2.0, 4.0, 5.0, 6.0], [4.0, 6.0, 7.0, 8.0, 9.0]]
+
+    raw = sp.posthoc_ttest(samples).to_numpy()
+    adjusted = sp.posthoc_ttest(samples, p_adjust=method).to_numpy()
+
+    upper = np.triu_indices(4, 1)
+    assert np.isnan(raw[upper]).tolist() == [True] + [False] * 5
+    assert np.isnan(adjusted[0, 1])
+    np.testing.assert_allclose(
+        adjusted[upper][1:], reference_adjustment(raw[upper][1:], method), rtol=1e-12
+    )
 
 
 @pytest.mark.parametrize("method", DEFINITIONS)
