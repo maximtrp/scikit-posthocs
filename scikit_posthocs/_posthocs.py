@@ -33,6 +33,22 @@ def __as_numeric(values: Series) -> Series:
     return values
 
 
+def __group_samples(values: Series, labels: Series, dropna: bool = False) -> list[np.ndarray]:
+    """Split values in the order of ``labels.unique()``."""
+    # pandas 1.5 cannot look up some label types, such as timedelta, with get_group.
+    codes, uniques = labels.factorize()
+    samples = [values[codes == code] for code in range(len(uniques))]
+    return [__numeric_array(sample.dropna() if dropna else sample) for sample in samples]
+
+
+def __spanned_means(means: np.ndarray, first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Count the means from one group to another, with all means tied with either of them."""
+    tolerance = 4 * np.finfo(float).eps * np.max(np.abs(means))
+    lowest = np.minimum(means[first], means[second]) - tolerance
+    highest = np.maximum(means[first], means[second]) + tolerance
+    return np.sum((means >= lowest[:, None]) & (means <= highest[:, None]), axis=1)
+
+
 def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndarray:
     if np.issubdtype(larger.dtype, np.signedinteger):
         # Unsigned subtraction represents the full nonnegative signed range exactly.
@@ -1596,8 +1612,7 @@ def posthoc_anderson(
 
     groups = x[_group_col].unique()
     k = groups.size
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(x_grouped.get_group(group).dropna()) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     vs = np.zeros((k, k), dtype=float)
     combs = it.combinations(range(k), 2)
 
@@ -1791,7 +1806,8 @@ def posthoc_quade(
     )
     q = Series(ranges, index=block_minima.index).rank()
     x["rr"] = x["r"] - (k + 1) / 2
-    block_weights = x[_block_id_col].map(q)
+    # Mapping categorical block labels gives categorical weights.
+    block_weights = x[_block_id_col].map(q).astype(float)
     x["s"] = x["rr"] * block_weights
 
     A = (x["s"] ** 2).sum()
@@ -2108,7 +2124,7 @@ def posthoc_ttest(
     groups = x[_group_col].unique()
     k = groups.size
     xg = x.groupby(by=_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -2196,10 +2212,7 @@ def posthoc_tukey_hsd(
     x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
 
-    # Older pandas iterates ordered categoricals in category order even with
-    # sort=False. Extract samples in the same order as the output labels.
-    xg = x.groupby(_group_col, observed=True, sort=False)[_val_col]
-    results = ss.tukey_hsd(*[__numeric_array(xg.get_group(group)) for group in groups])
+    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col]))
 
     return DataFrame(results.pvalue, index=groups, columns=groups)
 
@@ -2289,8 +2302,7 @@ def posthoc_mannwhitney(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
     tri_upper = np.triu_indices(vs.shape[0], 1)
     tri_lower = np.tril_indices(vs.shape[0], -1)
     vs[:, :] = 0
@@ -2425,8 +2437,7 @@ def posthoc_wilcoxon(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(xg.get_group(group)) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col])
     # Empty list groups are dropped during conversion to long form, so count them in the input.
     group_sizes = [len(group) for group in a] if isinstance(a, list) else [len(s) for s in samples]
     if len(set(group_sizes)) > 1:
@@ -2810,8 +2821,7 @@ def posthoc_dscf(
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    samples = [__numeric_array(x_grouped.get_group(group).dropna()) for group in groups]
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     k = groups.size
 
     def compare(i, j):
@@ -3202,6 +3212,8 @@ def posthoc_snk(
     means are sorted in decreasing order), not the total number of groups.
     There is no separate p value adjustment argument, since the step-down
     procedure is itself the adjustment.
+    Groups with equal means all count as spanned, so the result does not
+    depend on the order of the groups.
 
     References
     ----------
@@ -3233,12 +3245,8 @@ def posthoc_snk(
     s2in = (1.0 / (n - k)) * np.sum(si * (ni - 1.0))
     df = n - k
 
-    # rank position of each group when means are sorted in decreasing order
     counts = __numeric_array(ni.reindex(groups))
     means = __numeric_array(xi.reindex(groups))
-    order = means.argsort()[::-1]
-    rank_pos = np.empty(k, dtype=int)
-    rank_pos[order] = np.arange(k)
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -3247,7 +3255,7 @@ def posthoc_snk(
 
     i, j = tri_upper
     q_values = (means[i] - means[j]) / np.sqrt((s2in / 2.0) * (1.0 / counts[i] + 1.0 / counts[j]))
-    nmeans = 1 + np.abs(rank_pos[i] - rank_pos[j])
+    nmeans = __spanned_means(means, i, j)
     vs[tri_upper] = ss.studentized_range.sf(np.abs(q_values), nmeans, df)
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
@@ -3296,6 +3304,8 @@ def posthoc_duncan(
     `1 - (1 - p) ** (1 / (nmeans - 1))`, following Duncan (1955). There is no
     separate p value adjustment argument, since the step-down procedure is
     itself the adjustment.
+    Groups with equal means all count as spanned, so the result does not
+    depend on the order of the groups.
 
     References
     ----------
@@ -3326,9 +3336,6 @@ def posthoc_duncan(
     r = k / np.sum(1.0 / ni)
 
     means = __numeric_array(xi.reindex(groups))
-    order = means.argsort()[::-1]
-    rank_pos = np.empty(k, dtype=int)
-    rank_pos[order] = np.arange(k)
 
     vs = np.zeros((k, k), dtype=float)
     tri_upper = np.triu_indices(vs.shape[0], 1)
@@ -3337,7 +3344,7 @@ def posthoc_duncan(
 
     i, j = tri_upper
     t_values = (means[i] - means[j]) / np.sqrt(s2in / r)
-    nmeans = 1 + np.abs(rank_pos[i] - rank_pos[j])
+    nmeans = __spanned_means(means, i, j)
     p_values = ss.studentized_range.sf(np.abs(t_values), nmeans, df)
     with np.errstate(divide="ignore"):
         vs[tri_upper] = -np.expm1(np.log1p(-p_values) / (nmeans - 1))

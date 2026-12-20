@@ -1,11 +1,22 @@
-"""Documented defaults and unusual block designs that other tests always spell out or avoid."""
+"""Documented defaults, tied means and unusual labels or designs that other tests avoid."""
+
+import itertools
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import scikit_posthocs as sp
-from tests._input_cases import LABELS, independent_samples, long_data
+from tests import _statistical_references as ref
+from tests._input_cases import (
+    BLOCK_POSTHOCS as BLOCK_CASES,
+)
+from tests._input_cases import (
+    INDEPENDENT_POSTHOCS,
+    LABELS,
+    independent_samples,
+    long_data,
+)
 
 SORTED_BY_DEFAULT = [
     sp.posthoc_conover,
@@ -172,3 +183,127 @@ def test_durbin_rejects_repeated_treatments_in_an_otherwise_balanced_design(func
             block_col="block",
             block_id_col="block",
         )
+
+
+@pytest.mark.parametrize(
+    ("function", "reference"), [(sp.posthoc_snk, ref.snk), (sp.posthoc_duncan, ref.duncan)]
+)
+@pytest.mark.parametrize("scale", [1.0, 0.1, 1e6])
+def test_tied_means_use_the_most_conservative_order(function, reference, scale):
+    # The first three means are equal, but rounding can separate them after scaling.
+    samples = [[1, 2, 3, 4, 5], [5, 1, 3], [2, 2, 5, 3], [4, 6, 7], [6, 9, 8, 8]]
+    samples = [np.array(sample, dtype=float) for sample in samples]
+    orders = list(itertools.permutations(range(5)))
+    expected = np.zeros((5, 5))
+    for order in orders:
+        matrix = reference([samples[i] for i in order])
+        position = np.argsort(order)
+        expected = np.maximum(expected, matrix[np.ix_(position, position)])
+
+    for order in orders[::17]:
+        actual = function([samples[i] * scale for i in order]).to_numpy()
+
+        np.testing.assert_allclose(actual, expected[np.ix_(order, order)], rtol=1e-8)
+
+
+LABEL_TYPES = {
+    "timedelta": pd.to_timedelta([3, 1, 2], unit="D"),
+    "datetime": pd.to_datetime(["2024-03-01", "2024-01-01", "2024-02-01"]),
+    "zoned": pd.to_datetime(["2024-03-01", "2024-01-01", "2024-02-01"]).tz_localize("UTC"),
+    "period": pd.PeriodIndex(["2024-03", "2024-01", "2024-02"], freq="M"),
+    "boolean": pd.Index([True, False]),
+}
+
+
+@pytest.mark.parametrize("label_type", LABEL_TYPES)
+@pytest.mark.parametrize("sort", [False, True])
+@pytest.mark.parametrize(
+    ("function", "kwargs"),
+    [case for case in INDEPENDENT_POSTHOCS if "control" not in case.values[1]],
+)
+@pytest.mark.filterwarnings("ignore:Sample sizes or standard errors:UserWarning")
+def test_independent_posthocs_accept_any_sortable_label(function, kwargs, sort, label_type):
+    labels = LABEL_TYPES[label_type]
+    names = LABELS[: len(labels)]
+    samples = independent_samples()[: len(labels)]
+    data = long_data(samples, names)
+    options = {"val_col": "value", "group_col": "group", "sort": sort, **kwargs}
+    expected = function(data, **options)
+    relabeled = data.assign(group=data["group"].map(dict(zip(names, labels))))
+
+    actual = function(relabeled, **options)
+
+    np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=1e-10)
+    ordered = sorted(labels) if sort else list(labels)
+    assert list(pd.Index(actual.index)) == ordered
+
+
+@pytest.mark.parametrize("sort", [False, True])
+@pytest.mark.parametrize(("function", "kwargs"), BLOCK_CASES)
+def test_block_posthocs_accept_timedelta_labels(function, kwargs, sort):
+    labels = LABEL_TYPES["timedelta"]
+    if "control" in kwargs:
+        kwargs = {**kwargs, "control": labels[0]}
+    wide = pd.DataFrame(BLOCK_VALUES, columns=labels)
+    expected = function(
+        BLOCK_VALUES, **{**kwargs, **({"control": 0} if "control" in kwargs else {})}
+    ).to_numpy()
+    long = wide.rename_axis("block").reset_index()
+    long = pd.DataFrame(
+        {
+            "block": np.tile(long["block"], 3),
+            "group": labels.repeat(len(BLOCK_VALUES)),
+            "value": BLOCK_VALUES.T.ravel(),
+        }
+    )
+    columns = {"y_col": "value", "group_col": "group", "block_col": "block"}
+
+    for data, options in [(wide, {}), (long, {**columns, "block_id_col": "block", "melted": True})]:
+        actual = function(data, sort=sort, **options, **kwargs)
+
+        order = np.argsort(labels) if sort else np.arange(3)
+        np.testing.assert_allclose(actual.to_numpy(dtype=float), expected[np.ix_(order, order)])
+
+
+@pytest.mark.parametrize("dtype", ["UInt64", "uint64"])
+@pytest.mark.parametrize("dist", ["t", "normal"])
+def test_quade_orders_unsigned_block_ranges_exactly(dtype, dist):
+    # The ranges differ by one, far beyond the integers a float can represent.
+    top = 2**63
+    values = np.array(
+        [[0, 5, top + 3], [top + 1, 0, 7], [9, top + 2, 0], [0, top, 1]], dtype="uint64"
+    )
+    ranks, weights = ref.block_ranks(values), np.array([4.0, 2.0, 3.0, 1.0])
+    # Small values with the same ranks within blocks and the same order of ranges.
+    small = ranks * weights[:, None]
+    expected = (ref.quade_t if dist == "t" else ref.quade_normal)(small)
+    wide = pd.DataFrame(values).rename_axis("block").reset_index()
+    long = wide.melt("block", var_name="group", value_name="value")
+    long["value"] = long["value"].astype(dtype)
+
+    actual = sp.posthoc_quade(
+        long,
+        dist=dist,
+        melted=True,
+        y_col="value",
+        group_col="group",
+        block_col="block",
+        block_id_col="block",
+    )
+
+    np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize(("function", "kwargs"), BLOCK_CASES)
+def test_block_posthocs_accept_categorical_blocks(function, kwargs):
+    wide = pd.DataFrame(BLOCK_VALUES, columns=LABELS[:3]).rename_axis("block").reset_index()
+    data = wide.melt("block", var_name="group", value_name="value")
+    if "control" in kwargs:
+        kwargs = {**kwargs, "control": LABELS[0]}
+    options = {"y_col": "value", "group_col": "group", "block_col": "block", "melted": True}
+    options = {**options, "block_id_col": "block", **kwargs}
+    expected = function(data, **options)
+
+    actual = function(data.assign(block=pd.Categorical(data["block"])), **options)
+
+    pd.testing.assert_frame_equal(actual, expected)
