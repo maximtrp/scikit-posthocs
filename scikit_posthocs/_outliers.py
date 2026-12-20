@@ -72,7 +72,8 @@ def outliers_iqr(
 
 
 def _outlier_statistic(values):
-    """Return the first maximum's position and studentized deviation.
+    """
+    Return the first maximum's position and studentized deviation.
 
     Bound finite real vectors before computing both deviations and dispersion.
     A midrange origin retains small representable differences on a large offset.
