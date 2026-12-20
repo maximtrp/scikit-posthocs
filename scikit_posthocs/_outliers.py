@@ -72,14 +72,11 @@ def outliers_iqr(
 
 
 def _outlier_statistic(values):
-    """
-    Return the first maximum's position and studentized deviation.
-
-    Bound finite real vectors before computing both deviations and dispersion.
-    A midrange origin retains small representable differences on a large offset.
-    Computing the midpoint in halves also keeps opposite extremes from overflowing.
-    Other input shapes and types retain the historical NumPy calculation.
-    """
+    """Return the first maximum's position and studentized deviation."""
+    # Bound finite real vectors before computing both deviations and dispersion.
+    # A midrange origin retains small representable differences on a large offset.
+    # Computing the midpoint in halves also keeps opposite extremes from overflowing.
+    # Other input shapes and types retain the historical NumPy calculation.
     working = values
     if (
         values.ndim == 1
