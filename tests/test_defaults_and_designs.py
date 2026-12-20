@@ -307,3 +307,22 @@ def test_block_posthocs_accept_categorical_blocks(function, kwargs):
     actual = function(data.assign(block=pd.Categorical(data["block"])), **options)
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize("peak", [-1, 3])
+def test_mackwolfe_rejects_peaks_just_outside_the_groups(peak):
+    with pytest.raises(ValueError, match="p must be between 0 and 2"):
+        sp.test_mackwolfe([[1, 2], [3, 4], [5, 6]], p=peak)
+
+
+@pytest.mark.parametrize("sort", [False, True])
+def test_durbin_sorts_labels_of_incomplete_blocks(sort):
+    blocks = [(block, (block + step) % 7) for block in range(7) for step in (0, 1, 3)]
+    data = pd.DataFrame(blocks, columns=["block", "group"])
+    data["value"] = np.random.default_rng(5).normal(size=len(data))
+    columns = {"y_col": "value", "group_col": "group", "block_col": "block"}
+
+    actual = sp.posthoc_durbin(data, melted=True, block_id_col="block", sort=sort, **columns)
+
+    expected = list(range(7)) if sort else [0, 1, 3, 2, 4, 5, 6]
+    assert list(actual.index) == list(actual.columns) == expected

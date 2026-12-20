@@ -211,6 +211,44 @@ def test_mackwolfe(
     return p_value, stat
 
 
+def _ordered_range_sf(statistic: float, sizes: np.ndarray, df: int) -> float:
+    """Probability that any ordered contrast of equal means reaches the statistic.
+
+    Every simulated sample has one random pair of groups that reaches it, and is weighted
+    by the number of pairs that do (Owen, Maximov and Chertkov, 2019).
+    """
+    k = len(sizes)
+    n_pairs = k * (k - 1) // 2
+    threshold = statistic / np.sqrt(2.0)
+    pair_probability = ss.t.sf(threshold, df)
+    if n_pairs == 1 or not pair_probability > 0:
+        return float(n_pairs * pair_probability)
+
+    # Reversing the groups does not change the probability, so use the same order for both.
+    n = np.array(min(sizes.tolist(), sizes[::-1].tolist()), dtype=float)
+    log2_points = 15
+    points = ss.qmc.Sobol(k + 3, scramble=False).random_base2(log2_points)
+    points += 0.5 / len(points)
+
+    first, second = (index[(points[:, 0] * n_pairs).astype(int)] for index in np.triu_indices(k, 1))
+    t_values = ss.t.isf(points[:, 1] * pair_probability, df)
+    sigma = np.sqrt(ss.chi2.ppf(points[:, 2], df + 1) / (df + t_values**2))
+    means = ss.norm.ppf(points[:, 3:]) / np.sqrt(n)
+
+    rows = np.arange(len(points))
+    variance = 1.0 / n[first] + 1.0 / n[second]
+    shift = t_values * sigma * np.sqrt(variance) - (means[rows, second] - means[rows, first])
+    means[rows, first] -= shift / (n[first] * variance)
+    means[rows, second] += shift / (n[second] * variance)
+
+    n_reached = np.zeros(len(points))
+    for j in range(1, k):
+        limits = threshold * sigma[:, None] * np.sqrt(1.0 / n[:j] + 1.0 / n[j])
+        n_reached += np.count_nonzero(means[:, [j]] - means[:, :j] >= limits, axis=1)
+    weights = 1.0 / np.maximum(n_reached, 1.0)
+    return min(1.0, float(n_pairs * pair_probability * np.mean(weights)))
+
+
 def test_osrt(
     data: Union[List, np.ndarray, DataFrame],
     val_col: Optional[str] = None,
@@ -263,15 +301,18 @@ def test_osrt(
     -----
     The statistic is the largest signed studentised difference
     ``mean_j - mean_i`` over all group pairs ``i < j``, so it is negative when
-    the means strictly follow the opposite order. P values are computed
-    from the studentised range (Tukey) distribution, which bounds Hayter's
-    one-sided distribution from above, so they are conservative.
+    the means strictly follow the opposite order. P values are integrated
+    numerically from Hayter's one-sided distribution for the given group
+    sizes [2]_. They are deterministic, with a relative error of about 0.1%.
 
     References
     ----------
     .. [1] Hayter, A.J.(1990) A One-Sided Studentised Range Test for Testing
         Against a Simple Ordered Alternative, Journal of the American
         Statistical Association, 85, 778-785.
+    .. [2] Owen, A.B., Maximov, Y., Chertkov, M. (2019) Importance sampling the
+        union of rare events with an application to power systems analysis,
+        Electronic Journal of Statistics, 13, 231-254.
 
     Examples
     --------
@@ -319,7 +360,7 @@ def test_osrt(
         return qval
 
     stat = max(compare(i, j) for i, j in it.combinations(range(k), 2))
-    pval = ss.studentized_range.sf(stat, k, df)
+    pval = _ordered_range_sf(stat, counts, df)
     return pval, stat, df
 
 

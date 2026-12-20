@@ -294,7 +294,7 @@ def test_exact_moments_and_real_dunnett(seeded_dunnett):
     pvalue, statistic, df = sp.test_osrt(data, val_col="value", group_col="group")
     assert statistic**2 == pytest.approx(float(Fraction(432, 67)), rel=1e-12, abs=1e-12)
     assert df == 9
-    assert pvalue == stats.studentized_range.sf(statistic, 3, 9)
+    assert pvalue == sp.test_osrt(samples)[0]
     reference = seeded_dunnett(*samples[1:], control=samples[0])
     expected_statistics = np.array([2, 3]) * np.sqrt(24 / 67)
     np.testing.assert_allclose(reference.statistic, expected_statistics, rtol=1e-12, atol=1e-12)

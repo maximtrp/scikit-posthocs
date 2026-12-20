@@ -1,9 +1,9 @@
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
 
 import scikit_posthocs as sp
+from tests._statistical_references import ordered_range_sf
 
 SAMPLES = [[1, 2, 3, 5, 1], [12, 31, 54, 62, 12], [10, 12, 6, 74, 11]]
 
@@ -18,7 +18,7 @@ def test_osrt_statistic_depends_on_group_order(order, expected):
     pval, stat, _ = sp.test_osrt(samples)
     assert stat == pytest.approx(expected, rel=1e-6)
     # Three groups of five observations leave 12 degrees of freedom.
-    assert pval == pytest.approx(stats.studentized_range.sf(expected, 3, 12), rel=1e-5)
+    assert pval == pytest.approx(ordered_range_sf(expected, [5, 5, 5], 12), abs=1e-3)
 
     df = pd.DataFrame(
         {
@@ -33,7 +33,7 @@ def test_osrt_statistic_depends_on_group_order(order, expected):
 def test_osrt_decreasing_means_do_not_reject():
     pval, stat, _ = sp.test_osrt([[30, 31, 32], [20, 21, 22], [10, 11, 12]])
     assert stat < 0
-    assert pval == pytest.approx(1.0)
+    assert pval > 0.999
 
 
 def test_osrt_unbalanced_matches_hayter_scaling():
@@ -101,9 +101,12 @@ def test_osrt_integer_direction_preserves_moments(dtype, offset, scale, alternat
     expected = 10 * np.sqrt(3) if alternative == "less" else -5 * np.sqrt(3)
     assert stat == pytest.approx(expected, rel=1e-12, abs=1e-12)
     assert df == 6
-    # Positive-density integral for the k=3 studentised range at q=10*sqrt(3).
-    expected_p = 0.0000446025452380302957545310086 if alternative == "less" else 1.0
-    assert pval == pytest.approx(expected_p, rel=1e-8, abs=2e-15)
+    if alternative == "less":
+        # The two-sided range probability covers both directions, which overlap only partly.
+        range_p = 0.0000446025452380302957545310086
+        assert range_p / 2 < pval < range_p
+    else:
+        assert pval > 0.999
     reference = sp.test_osrt(np.array(values, dtype=float), alternative=alternative)
     assert pval == pytest.approx(reference[0], rel=1e-12, abs=2e-15)
     np.testing.assert_array_equal(data, original)
@@ -152,5 +155,5 @@ def test_osrt_unsigned_less_preserves_categorical_order(sort, expected):
     assert stat == pytest.approx(expected * 10 * np.sqrt(3), rel=1e-12, abs=1e-12)
     assert df == 4
     if sort:
-        assert pval == 1.0
+        assert pval > 0.999
     pd.testing.assert_frame_equal(data, original)

@@ -1095,11 +1095,12 @@ def posthoc_npm_test(
             stat[j, :j] = np.maximum.accumulate(comparisons[::-1])[::-1]
         return stat
 
-    stat = compare(values)
+    # Rounding can separate theoretically equal statistics of different group pairs.
+    threshold = compare(values) - 1e-12
 
     exceedances = np.zeros((k, k), dtype=int)
     for _ in range(nperm):
-        exceedances += compare(np.random.permutation(values)) >= stat
+        exceedances += compare(np.random.permutation(values)) >= threshold
 
     p_values = (exceedances + 1) / (nperm + 1)
 
@@ -1512,7 +1513,8 @@ def posthoc_durbin(
     x = x.sort_values(by=[_block_col, _group_col], ascending=True) if sort else x
     x = x.dropna(subset=[_y_col, _group_col, _block_id_col])
 
-    groups = x[_group_col].unique()
+    # The first blocks of an incomplete design need not contain the first groups.
+    groups = (x.sort_values(by=[_group_col]) if sort else x)[_group_col].unique()
     t, b, r, k = __durbin_design_counts(x, _group_col, _block_id_col)
     x["y_ranked"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     rj = x.groupby(_group_col, observed=True)["y_ranked"].sum()
@@ -3510,9 +3512,9 @@ def posthoc_steel(
 
     Notes
     -----
-    This implements the normal-approximation variant of Steel's test: each
-    treatment group is compared to the control with a Mann-Whitney U test
-    (`scipy.stats.mannwhitneyu`), and the resulting p values across
+    Each treatment group is compared to the control with a Mann-Whitney U test
+    (`scipy.stats.mannwhitneyu`, which is exact for small samples without ties
+    and uses the normal approximation otherwise), and the resulting p values across
     treatments may be combined with `p_adjust`. PMCMRplus's `steelTest`
     instead looks up exact critical rank-sum values from a fixed table
     (balanced designs only, n <= 20, k <= 9, alpha = 0.05); that table is not

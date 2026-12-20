@@ -39,8 +39,8 @@ def balance_warnings(samples):
 def test_tamhane_warns_exactly_outside_the_balance_limits(sizes, error_ratio):
     first, second = sizes
     samples = [
-        sample_with_squared_error(first, error_ratio),
-        sample_with_squared_error(second, 1.0),
+        sample_with_squared_error(first, 4 * error_ratio),
+        sample_with_squared_error(second, 4.0),
     ]
 
     assert balance_warnings(samples) == (not is_balanced(first / second, error_ratio))

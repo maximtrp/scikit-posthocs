@@ -185,7 +185,7 @@ def test_osrt_accepts_a_single_residual_degree_of_freedom():
 
     scale = np.sqrt(0.5 / 2 * (1 / 2 + 1))
     np.testing.assert_allclose(statistic, 2.5 / scale)
-    np.testing.assert_allclose(pvalue, stats.studentized_range.sf(statistic, 2, 1))
+    np.testing.assert_allclose(pvalue, stats.t.sf(statistic / np.sqrt(2), 1))
     assert df == 1
 
 

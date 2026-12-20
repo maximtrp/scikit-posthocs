@@ -20,6 +20,23 @@ def pairwise(k, pvalue):
     return matrix
 
 
+def ordered_range_sf(statistic, sizes, df):
+    """Draw the means in order, keeping each within reach of all earlier ones (Genz, 1992)."""
+    sizes = np.asarray(sizes, dtype=float)
+    points = stats.qmc.Sobol(len(sizes), scramble=False).random_base2(13) + 0.5 / 2**13
+    limit = statistic * np.sqrt(stats.chi2.ppf(points[:, 0], df) / df / 2)
+    means = [stats.norm.ppf(points[:, 1]) / np.sqrt(sizes[0])]
+    within = np.ones(len(points))
+    for j in range(1, len(sizes)):
+        reach = [m + limit * np.sqrt(1 / n + 1 / sizes[j]) for m, n in zip(means, sizes)]
+        inside = stats.norm.cdf(np.min(reach, axis=0) * np.sqrt(sizes[j]))
+        within *= inside
+        if j + 1 < len(sizes):
+            level = np.maximum(points[:, j + 1] * inside, 1e-300)
+            means.append(stats.norm.ppf(level) / np.sqrt(sizes[j]))
+    return 1 - within.mean()
+
+
 def mean_contrasts(samples):
     """Absolute mean differences and the matching sums of reciprocal sizes."""
     means = [np.mean(s) for s in samples]

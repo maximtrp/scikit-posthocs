@@ -18,6 +18,7 @@ import matplotlib.axes as ma
 from pandas import DataFrame, Series
 from tests._adjustment_reference import reference_adjustment
 from tests._datasets import exercise
+from tests._statistical_references import ordered_range_sf
 
 if os.environ.get("DISPLAY", "") == "":
     print("No display found. Using non-interactive Agg backend")
@@ -474,9 +475,9 @@ class TestPosthocs(unittest.TestCase):
     def test_osrt(self):
         df = DataFrame(dict(zip(["a", "b", "c"], self.df_bn.tolist()))).melt()
         p, stat, _ = som.test_osrt(df, val_col="value", group_col="variable")
-        # PMCMRplus::osrtTest h-value; p is ptukey(stat, 3, 18, lower.tail = FALSE)
+        # PMCMRplus::osrtTest h-value
         self.assertTrue(np.allclose(stat, 0.3849002))
-        self.assertTrue(np.allclose(p, 0.9600789, atol=1.0e-3))
+        self.assertTrue(np.allclose(p, ordered_range_sf(stat, [7, 7, 7], 18), atol=1.0e-3))
 
     def test_durbin(self):
         r_result = np.array([0.205758, 8.468354, 6])
