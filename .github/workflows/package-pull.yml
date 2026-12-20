@@ -28,7 +28,7 @@ jobs:
         python -m pip install .[test]
     - name: Testing with pytest
       run: |
-        pytest .
+        pytest . -n auto
 
   pandas-compatibility:
     name: pandas ${{ matrix.pandas }} (Python ${{ matrix.python-version }})
@@ -60,5 +60,5 @@ jobs:
         python -m pip install ".[test]" "pandas==${{ matrix.pandas }}" "numpy${{ matrix.numpy }}"
     - name: Testing full suite with pandas ${{ matrix.pandas }}
       run: |
-        pytest .
+        pytest . -n auto
 

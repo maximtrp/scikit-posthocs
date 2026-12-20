@@ -28,8 +28,7 @@ jobs:
         python -m pip install .[test]
     - name: Testing with pytest and measuring coverage
       run: |
-        coverage run --source scikit_posthocs -m pytest .
-        coverage xml
+        pytest . -n auto --cov=scikit_posthocs --cov-report=xml
     - name: Reporting coverage to Codacy
       uses: codacy/codacy-coverage-reporter-action@v1
       with:
@@ -66,4 +65,4 @@ jobs:
         python -m pip install ".[test]" "pandas==${{ matrix.pandas }}" "numpy${{ matrix.numpy }}"
     - name: Testing full suite with pandas ${{ matrix.pandas }}
       run: |
-        pytest .
+        pytest . -n auto
