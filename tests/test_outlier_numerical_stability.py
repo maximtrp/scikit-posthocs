@@ -79,6 +79,12 @@ ROSNER = np.array(
         pytest.param(np.ldexp(ONE_OUTLIER, 700), 20, id="squared-overflow"),
         pytest.param(np.ldexp(ONE_OUTLIER, 970) + np.ldexp(1.0, 1020), 20, id="mean-overflow"),
         pytest.param(np.ldexp(np.array([-1.0] + [1.0] * 20), 1023), 0, id="subtraction-overflow"),
+        pytest.param(
+            np.append(np.ldexp(np.ones(20), 1023), np.finfo(float).max), 20, id="midpoint-overflow"
+        ),
+        pytest.param(
+            np.append(np.full(20, 0.1), np.nextafter(0.1, 1.0)), 20, id="adjacent-float-offset"
+        ),
         pytest.param(np.ldexp(NO_OUTLIER.astype(np.float32), -80), None, id="float32-underflow"),
         pytest.param(np.ldexp(ONE_OUTLIER.astype(np.float32), 80), 20, id="float32-overflow"),
     ],
@@ -236,3 +242,38 @@ def test_symmetric_sample_retains_first_extreme_despite_centering_roundoff(expon
     assert sp.outliers_grubbs(values, hypo=True)
     np.testing.assert_array_equal(sp.outliers_grubbs(values), values[1:])
     np.testing.assert_array_equal(sp.outliers_gesd(values, 1, hypo=True), expected)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([0] * 20 + [2**700], id="huge-python-int"),
+        pytest.param(np.ldexp(ONE_OUTLIER, 700).astype(object), id="object-overflow"),
+        pytest.param(np.ldexp(ONE_OUTLIER, -700).astype(object), id="object-underflow"),
+    ],
+)
+def test_object_arrays_of_real_numbers_are_rescaled(values):
+    expected = np.arange(21) == 20
+    assert sp.outliers_grubbs(values, hypo=True)
+    np.testing.assert_array_equal(sp.outliers_gesd(values, 2, hypo=True), expected)
+    for filtered in [sp.outliers_grubbs(values), sp.outliers_gesd(values, 2)]:
+        assert filtered.dtype == object
+        assert filtered.tolist() == list(values[:-1])
+
+
+@pytest.mark.parametrize("function", [sp.outliers_grubbs, sp.outliers_gesd])
+@pytest.mark.parametrize("invalid", [None, "1"])
+def test_object_arrays_with_non_numeric_values_are_rejected(function, invalid):
+    with pytest.raises(TypeError):
+        function(np.array([0.0] * 20 + [invalid], dtype=object))
+
+
+@pytest.mark.parametrize("exponent", [-1060, -700, 0, 700, 1015])
+def test_tietjen_is_scale_invariant(exponent):
+    np.random.seed(0)
+    values = np.ldexp(np.array([100.0] + [-1.0, 0.0, 1.0, 2.0] * 5 + [-100.0]), exponent)
+    original = values.copy()
+    assert sp.outliers_tietjen(values, 2, hypo=True)
+    np.testing.assert_array_equal(sp.outliers_tietjen(values, 2), values[1:-1])
+    assert not sp.outliers_tietjen(np.ldexp(NO_OUTLIER, exponent), 1, hypo=True)
+    np.testing.assert_array_equal(values, original)

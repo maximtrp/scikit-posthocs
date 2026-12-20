@@ -1,3 +1,4 @@
+from numbers import Real
 from typing import Union, List
 import numpy as np
 from numpy.typing import ArrayLike
@@ -71,28 +72,28 @@ def outliers_iqr(
         return arr[non_outlier_mask]
 
 
+def _rescale(values):
+    """Center finite real vectors and scale them by a power of two to unit magnitude."""
+    if values.ndim != 1 or not values.size:
+        return values
+    if values.dtype.kind == "O" and all(isinstance(value, Real) for value in values):
+        values = values.astype(float)
+    if values.dtype.kind not in "fiu":
+        return values
+    working = values.astype(np.result_type(values.dtype, np.float64), copy=False)
+    low, high = np.min(working), np.max(working)
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return values
+    # Halving first keeps the midpoint finite; ldexp avoids an unrepresentable scale factor.
+    origin = low / 2 + high / 2
+    exponent = int(np.frexp(max(high - origin, origin - low))[1])
+    shifted = working - origin
+    return np.ldexp(shifted, -exponent, out=shifted)
+
+
 def _outlier_statistic(values):
     """Return the first maximum's position and studentized deviation."""
-    # Bound finite real vectors before computing both deviations and dispersion.
-    # A midrange origin retains small representable differences on a large offset.
-    # Computing the midpoint in halves also keeps opposite extremes from overflowing.
-    # Other input shapes and types retain the historical NumPy calculation.
-    working = values
-    if (
-        values.ndim == 1
-        and values.size
-        and values.dtype.kind in "fiu"
-        and np.isfinite(values).all()
-    ):
-        working = values.astype(np.result_type(values.dtype, np.float64), copy=False)
-        # The midpoint and distances to it fit even when max - min would overflow.
-        origin = np.min(working) / 2 + np.max(working) / 2
-        shifted = working - origin
-        # A power-of-two frame needs no potentially unrepresentable scale factor.
-        # Nonconstant shifted values span at least 1/2 after scaling, so their
-        # dispersion cannot disappear through squaring.
-        exponent = int(np.frexp(np.max(np.abs(shifted)))[1])
-        working = np.ldexp(shifted, -exponent)
+    working = _rescale(values)
     deviations = np.abs(working - np.mean(working))
     selected = np.argmax(deviations)
     return selected, deviations[selected] / np.std(working, ddof=1)
@@ -221,7 +222,8 @@ def outliers_tietjen(
         E = np.sum((z[:-k_] - z[:-k_].mean()) ** 2) / np.sum((z - x_mean) ** 2)
         return E
 
-    e_x = tietjen(arr, k)
+    scaled = _rescale(arr)
+    e_x = tietjen(scaled, k)
     simulations = 10000
     e_norm = np.empty(simulations)
 
@@ -250,7 +252,7 @@ def outliers_tietjen(
         return result
     else:
         if result:
-            ind = np.argpartition(np.abs(arr - arr.mean()), -k)[-k:]
+            ind = np.argpartition(np.abs(scaled - scaled.mean()), -k)[-k:]
             return np.delete(arr, ind)
         else:
             return arr
@@ -355,8 +357,7 @@ def outliers_gesd(
     for i in np.arange(outliers):
         active_indices = np.flatnonzero(active)
         active_data = data_proc[active_indices]
-        # Rebuild the frame from the original active observations at every step.
-        # A frame fixed before removing a large outlier can erase a smaller one.
+        # Rescale the original values at every step: a removed outlier must not set the scale.
         local, rs[i] = _outlier_statistic(active_data)
 
         # Remove the observation that maximizes |xi − xmean|
