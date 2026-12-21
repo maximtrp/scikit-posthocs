@@ -600,8 +600,8 @@ def posthoc_nemenyi(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     dist : str, optional
-        Method for determining the p value. The default distribution is "chi"
-        (chi-squared), else "tukey" (studentized range).
+        Method for determining the p value: "chi" (chi-squared, default) or
+        "tukey" (studentized range). Values are case-sensitive.
 
     sort : bool, optional
         Specifies whether to sort DataFrame by group_col or not. Recommended
@@ -611,6 +611,11 @@ def posthoc_nemenyi(
     -------
     result : pandas.DataFrame
         P values.
+
+    Raises
+    ------
+    ValueError
+        If `dist` is not a scalar string equal to "chi" or "tukey".
 
     Warns
     -----
@@ -636,6 +641,9 @@ def posthoc_nemenyi(
     >>> x = [[1,2,3,5,1], [12,31,54, np.nan], [10,12,6,74,11]]
     >>> sp.posthoc_nemenyi(x)
     """
+
+    if not isinstance(dist, str) or dist not in ("chi", "tukey"):
+        raise ValueError("dist must be one of 'chi' or 'tukey'")
 
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.dropna(subset=[_val_col, _group_col])
@@ -1693,8 +1701,8 @@ def posthoc_quade(
         block labels occur more than once.
 
     dist : str, optional
-        Method for determining p values.
-        The default distribution is "t", else "normal". The normal
+        Method for determining p values: "t" (default) or "normal". Values
+        are case-sensitive. The normal
         approximation divides the difference of two score sums by its
         standard deviation under the null hypothesis, sqrt(2 A / (k - 1)),
         where A is the sum of the squared scores. It is the limit of the
@@ -1726,6 +1734,11 @@ def posthoc_quade(
     result : pandas.DataFrame
         P values.
 
+    Raises
+    ------
+    ValueError
+        If `dist` is not a scalar string equal to "t" or "normal".
+
     References
     ----------
     .. [1] W. J. Conover (1999), Practical nonparametric Statistics, 3rd. Edition,
@@ -1746,6 +1759,9 @@ def posthoc_quade(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_quade(x)
     """
+
+    if not isinstance(dist, str) or dist not in ("t", "normal"):
+        raise ValueError("dist must be one of 't' or 'normal'")
 
     def compare_stats_t(i, j):
         dif = np.abs(S[groups[i]] - S[groups[j]])
