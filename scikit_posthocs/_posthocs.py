@@ -56,6 +56,45 @@ def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndar
     return larger - smaller
 
 
+def __quade_range_ranks(
+    maxima: np.ndarray, minima: np.ndarray, *, skipna: bool = False
+) -> np.ndarray:
+    """Rank ranges, comparing overflowing finite differences with exact binary keys."""
+    overflowing = np.array([], dtype=int)
+    if (
+        np.issubdtype(maxima.dtype, np.floating)
+        and np.isfinite(maxima).all()
+        and np.isfinite(minima).all()
+    ):
+        with np.errstate(over="ignore"):
+            ranges = __nonnegative_difference(maxima, minima)
+        overflowing = np.flatnonzero(np.isposinf(ranges))
+    else:
+        ranges = __nonnegative_difference(maxima, minima)
+    # Preserve the melted path's omission of NaN ranges from nonfinite inputs.
+    weights = Series(ranges).rank().to_numpy() if skipna else ss.rankdata(ranges, method="average")
+    if overflowing.size:
+        weights = weights.copy()
+        ratios = [
+            (a.as_integer_ratio(), b.as_integer_ratio())
+            for a, b in zip(maxima[overflowing], minima[overflowing])
+        ]
+        denominator = max(d for pair in ratios for _, d in pair)
+        keys = [a * (denominator // d) - b * (denominator // e) for (a, d), (b, e) in ratios]
+        order = sorted(range(len(keys)), key=keys.__getitem__)
+        # In the same dtype, rounding places every overflowing range after the finite ones.
+        # Keep the historical ties of differences that round to finite values.
+        offset = ranges.size - overflowing.size
+        left = 0
+        while left < len(order):
+            right = left + 1
+            while right < len(order) and keys[order[right]] == keys[order[left]]:
+                right += 1
+            weights[overflowing[order[left:right]]] = offset + (left + 1 + right) / 2
+            left = right
+    return weights
+
+
 def __paired_differences(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     magnitudes = __nonnegative_difference(np.maximum(x, y), np.minimum(x, y))
     return np.where(x >= y, 1.0, -1.0) * magnitudes
@@ -1764,8 +1803,7 @@ def posthoc_quade(
         values, groups = matrix
         b, k = values.shape
         ranks = ss.rankdata(values, axis=1, method="average").astype(float)
-        ranges = __nonnegative_difference(values.max(axis=1), values.min(axis=1))
-        weights = ss.rankdata(ranges, method="average")
+        weights = __quade_range_ranks(values.max(axis=1), values.min(axis=1))
         centered = ranks - (k + 1.0) / 2.0
         scores = centered * weights[:, None]
         A = np.sum(scores**2.0)
@@ -1803,10 +1841,10 @@ def posthoc_quade(
     x["r"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     block_values = x.groupby(_block_id_col, observed=True)[_y_col]
     block_minima = block_values.min()
-    ranges = __nonnegative_difference(
-        __numeric_array(block_values.max()), __numeric_array(block_minima)
+    weights = __quade_range_ranks(
+        __numeric_array(block_values.max()), __numeric_array(block_minima), skipna=True
     )
-    q = Series(ranges, index=block_minima.index).rank()
+    q = Series(weights, index=block_minima.index)
     x["rr"] = x["r"] - (k + 1) / 2
     # Mapping categorical block labels gives categorical weights.
     block_weights = x[_block_id_col].map(q).astype(float)
