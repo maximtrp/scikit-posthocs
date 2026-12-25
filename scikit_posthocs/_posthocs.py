@@ -3176,6 +3176,8 @@ def posthoc_snk(
     val_col: Optional[str] = None,
     group_col: Optional[str] = None,
     sort: bool = False,
+    *,
+    stepwise: bool = False,
 ) -> DataFrame:
     """Student-Newman-Keuls (SNK) all-pairs comparison test for normally
     distributed data with equal group variances, following a parametric
@@ -3200,6 +3202,10 @@ def posthoc_snk(
     sort : bool, optional
         If True, sort data by group columns.
 
+    stepwise : bool, optional
+        If False (default), return local range-test p values as in PMCMRplus.
+        If True, return decision thresholds for the step-down procedure.
+
     Returns
     -------
     result : pandas.DataFrame
@@ -3207,15 +3213,16 @@ def posthoc_snk(
 
     Notes
     -----
-    Unlike single-step procedures (Tukey, Games-Howell), SNK is a stepwise
-    range test: the p value for a pair of group means is computed from the
-    studentized range distribution using as `nmeans` the number of ordered
-    means the pair spans (i.e. 1 + the difference between their ranks when
-    means are sorted in decreasing order), not the total number of groups.
-    There is no separate p value adjustment argument, since the step-down
-    procedure is itself the adjustment.
-    Groups with equal means all count as spanned, so the result does not
-    depend on the order of the groups.
+    Each local p value uses the number of ordered means spanned by its
+    endpoints, including ties, rather than the total number of groups.
+    A local p value below alpha does not by itself imply a rejection in
+    the step-down SNK procedure: a non-rejected range blocks all subranges.
+    With ``stepwise=True``, each off-diagonal entry is the largest local
+    p value over its range and every enclosing range. Threshold these
+    values at the desired alpha to obtain the step-down decisions.
+    Ranges are sets of spanned means, including tied endpoints, so the
+    results are independent of input ordering. For unequal group sizes,
+    both modes use the same pair-specific standard errors.
 
     References
     ----------
@@ -3257,8 +3264,27 @@ def posthoc_snk(
 
     i, j = tri_upper
     q_values = (means[i] - means[j]) / np.sqrt((s2in / 2.0) * (1.0 / counts[i] + 1.0 / counts[j]))
-    nmeans = __spanned_means(means, i, j)
-    vs[tri_upper] = ss.studentized_range.sf(np.abs(q_values), nmeans, df)
+    if stepwise:
+        # Represent each spanned set by its inclusive bounds in sorted-mean order.
+        # As in __spanned_means, include all groups tied with either endpoint.
+        ordered = np.sort(means)
+        tol = 4 * np.finfo(float).eps * np.max(np.abs(means))
+        lo = np.searchsorted(ordered, np.minimum(means[i], means[j]) - tol)
+        hi = np.searchsorted(ordered, np.maximum(means[i], means[j]) + tol, side="right") - 1
+        nmeans = hi - lo + 1
+    else:
+        nmeans = __spanned_means(means, i, j)
+    local = ss.studentized_range.sf(np.abs(q_values), nmeans, df)
+    if stepwise:
+        # Max over all containing ranges [a, b] with a <= lo and b >= hi.
+        # Tied endpoints can put several different comparisons in the same cell.
+        envelope = np.zeros_like(vs)
+        np.maximum.at(envelope, (lo, hi), local)
+        np.maximum.accumulate(envelope, axis=0, out=envelope)
+        rev = envelope[:, ::-1]
+        np.maximum.accumulate(rev, axis=1, out=rev)
+        local = envelope[lo, hi]
+    vs[tri_upper] = local
 
     vs[tri_lower] = np.transpose(vs)[tri_lower]
     np.fill_diagonal(vs, 1)
