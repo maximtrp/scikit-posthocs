@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 import scikit_posthocs as sp
 import scikit_posthocs._posthocs as posthocs
@@ -104,3 +105,42 @@ def test_block_converter_uses_row_ids_without_losing_measurement_dtype(dtype):
         actual[value_col].to_numpy(dtype=float, na_value=np.nan), [1, np.nan, 3, 4, 5, 6]
     )
     pd.testing.assert_frame_equal(data, original)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_array_with_string_labels_ranks_values_as_numbers(missing):
+    values, groups = [8, 9, 10, 11, 100, 101], list("aabbcc")
+    if missing:
+        values, groups = [*values, np.nan], [*groups, "a"]
+
+    actual = sp.posthoc_dunn(np.column_stack([values, groups]))
+
+    # The mean ranks are 1.5, 3.5 and 5.5, and the variance of a difference is 6 * 7 / 12.
+    p_values = 2 * stats.norm.sf(np.array([[0, 2, 4], [2, 0, 2], [4, 2, 0]]) / np.sqrt(3.5))
+    np.testing.assert_allclose(actual, p_values)
+    np.testing.assert_array_equal(actual.index, ["a", "b", "c"])
+
+
+def test_array_with_string_labels_reports_missing_pairs():
+    data = np.array([[1, "a"], [np.nan, "a"], [3, "a"], [4, "b"], [5, "b"], [np.nan, "b"]])
+
+    with pytest.raises(ValueError, match="missing paired observations"):
+        sp.posthoc_wilcoxon(data)
+
+
+@pytest.mark.parametrize("convert", [list, np.array])
+def test_melted_blocks_with_string_labels_rank_values_as_numbers(convert):
+    rows = [
+        [value, group, block, block]
+        for block, values in {"r": [8, 9, 10], "s": [9, 11, 100], "t": [12, 101, 102]}.items()
+        for group, value in zip("abc", values)
+    ]
+    frame = pd.DataFrame(rows, columns=["y", "group", "block", "block_id"])
+    columns = {"y_col": "y", "group_col": "group", "block_col": "block", "block_id_col": "block_id"}
+    positions = {"y_col": 0, "group_col": 1, "block_col": 2, "block_id_col": 3}
+
+    expected = sp.posthoc_nemenyi_friedman(frame, melted=True, **columns)
+    actual = sp.posthoc_nemenyi_friedman(convert(rows), melted=True, **positions)
+
+    np.testing.assert_allclose(actual, expected)
+    np.testing.assert_array_equal(actual.index, expected.index)
