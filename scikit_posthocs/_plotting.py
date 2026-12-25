@@ -691,8 +691,7 @@ def critical_difference_diagram(
                     xpos,
                     ypos,
                     label_fmt.format(label=label, rank=rank),
-                    color=curr_color,
-                    **label_props,
+                    **{"color": curr_color, **label_props},
                 )
             )
             ypos -= 1
