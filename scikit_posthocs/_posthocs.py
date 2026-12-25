@@ -2200,7 +2200,8 @@ def posthoc_tukey_hsd(
 
     Notes
     -----
-    Refer to `scipy.stats.tukey_hsd` for details of the test.
+    Refer to `scipy.stats.tukey_hsd` for details of the test. Missing values are
+    excluded from each group.
 
     Examples
     --------
@@ -2214,7 +2215,7 @@ def posthoc_tukey_hsd(
     x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
 
-    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col]))
+    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col], dropna=True))
 
     return DataFrame(results.pvalue, index=groups, columns=groups)
 
@@ -2291,6 +2292,7 @@ def posthoc_mannwhitney(
     Notes
     -----
     Refer to `scipy.stats.mannwhitneyu` reference page for further details.
+    Missing values are excluded from each group.
 
     Examples
     --------
@@ -2304,7 +2306,7 @@ def posthoc_mannwhitney(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    samples = __group_samples(x[_val_col], x[_group_col])
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     tri_upper = np.triu_indices(vs.shape[0], 1)
     tri_lower = np.tril_indices(vs.shape[0], -1)
     vs[:, :] = 0
