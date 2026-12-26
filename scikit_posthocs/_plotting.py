@@ -50,6 +50,15 @@ def sign_array(p_values: Union[List, np.ndarray, DataFrame], alpha: float = 0.05
     return sig_array
 
 
+def _is_sign_array(values: np.ndarray) -> bool:
+    """Tell float output of sign_array apart from p values."""
+    if not np.issubdtype(values.dtype, np.floating):
+        return False
+    # sign_array sets the diagonal to -1 and keeps missing p values as NaN.
+    known = np.isnan(values) | np.isin(values, (-1, 0, 1))
+    return bool(known.all() and (np.diagonal(values) == -1).all())
+
+
 def sign_table(
     p_values: Union[List, np.ndarray, DataFrame], lower: bool = True, upper: bool = True
 ) -> DataFrame:
@@ -205,7 +214,7 @@ def sign_plot(
 
     dtype = df.values.dtype
 
-    if not np.issubdtype(dtype, np.integer) and flat:
+    if flat and not np.issubdtype(dtype, np.integer) and not _is_sign_array(df.values):
         raise ValueError("X should be a sign_array or DataFrame of integers")
     elif not np.issubdtype(dtype, np.floating) and not flat:
         raise ValueError("X should be an array or DataFrame of float p values")
