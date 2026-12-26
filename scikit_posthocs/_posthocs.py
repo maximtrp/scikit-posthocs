@@ -35,7 +35,8 @@ def __as_numeric(values: Series) -> Series:
 
 def __text_to_numeric(values: Series) -> Series:
     """Read the numbers of an array that string labels turned into strings."""
-    return to_numeric(values.where(values != "nan"))
+    values = values.where(values != "nan").replace({"True": "1", "False": "0"})
+    return to_numeric(values)
 
 
 def __group_samples(values: Series, labels: Series, dropna: bool = False) -> list[np.ndarray]:

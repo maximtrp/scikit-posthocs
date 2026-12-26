@@ -129,10 +129,19 @@ def test_array_with_string_labels_reports_missing_pairs():
 
 
 @pytest.mark.parametrize("convert", [list, np.array])
-def test_melted_blocks_with_string_labels_rank_values_as_numbers(convert):
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        [[8, 9, 10], [9, 11, 100], [12, 101, 102]],
+        [[False, True, True], [False, False, True], [False, True, True]],
+        [[False, True, True], [False, False, True], [np.nan, True, False]],
+    ],
+    ids=["numbers", "booleans", "booleans-missing"],
+)
+def test_melted_blocks_with_string_labels_rank_values_as_numbers(convert, blocks):
     rows = [
         [value, group, block, block]
-        for block, values in {"r": [8, 9, 10], "s": [9, 11, 100], "t": [12, 101, 102]}.items()
+        for block, values in zip("rst", blocks)
         for group, value in zip("abc", values)
     ]
     frame = pd.DataFrame(rows, columns=["y", "group", "block", "block_id"])
