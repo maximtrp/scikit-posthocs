@@ -33,6 +33,12 @@ def __as_numeric(values: Series) -> Series:
     return values
 
 
+def __text_to_numeric(values: Series) -> Series:
+    """Read the numbers of an array that string labels turned into strings."""
+    values = values.where(values != "nan").replace({"True": "1", "False": "0"})
+    return to_numeric(values)
+
+
 def __group_samples(values: Series, labels: Series, dropna: bool = False) -> list[np.ndarray]:
     """Split values in the order of ``labels.unique()``."""
     # pandas 1.5 cannot look up some label types, such as timedelta, with get_group.
@@ -196,6 +202,10 @@ def __convert_to_df(
 
         cols_vals = [v for _, v in sorted(cols.items())]
         x = DataFrame(a, columns=cols_vals)
+        if a.dtype.kind == "U":
+            # Missing values stay, so that they are handled as in a DataFrame.
+            x[val_col] = __text_to_numeric(x[val_col])
+            return x, val_col, group_col
         x[val_col] = __as_numeric(x[val_col])
         return x.dropna(), val_col, group_col
 
@@ -256,6 +266,7 @@ def __convert_to_block_df(
 
     else:
         x = np.array(a)
+        is_text = x.dtype.kind == "U"
         x = DataFrame(x, index=np.arange(x.shape[0]), columns=np.arange(x.shape[1]))
 
         if not melted:
@@ -278,6 +289,8 @@ def __convert_to_block_df(
                 },
                 inplace=True,
             )
+            if is_text:
+                x[new_y_col] = __text_to_numeric(x[new_y_col])
 
     x[new_y_col] = __as_numeric(x[new_y_col])
     return x, new_y_col, new_group_col, new_block_col, new_block_id_col
