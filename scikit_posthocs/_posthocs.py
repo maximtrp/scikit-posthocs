@@ -303,7 +303,11 @@ def __complete_block_matrix(
         return None
 
     if isinstance(a, DataFrame):
-        if sort or not a.columns.is_unique or a.columns.hasnans:
+        if sort or not a.columns.is_unique:
+            return None
+        # MultiIndex entries are tuple labels, even when a component is missing.
+        # pandas does not implement MultiIndex.hasnans.
+        if not isinstance(a.columns, MultiIndex) and a.columns.hasnans:
             return None
         values = a.to_numpy()
         groups = a.columns.to_numpy(copy=True)
