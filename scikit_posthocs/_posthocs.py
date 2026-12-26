@@ -62,6 +62,30 @@ def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndar
     return larger - smaller
 
 
+def __quade_range_ranks(
+    maxima: np.ndarray, minima: np.ndarray, *, skipna: bool = False
+) -> np.ndarray:
+    """Rank ranges, halving only the endpoints of overflowing finite differences."""
+    overflowing = np.array([], dtype=bool)
+    if (
+        np.issubdtype(maxima.dtype, np.floating)
+        and np.isfinite(maxima).all()
+        and np.isfinite(minima).all()
+    ):
+        with np.errstate(over="ignore"):
+            ranges = __nonnegative_difference(maxima, minima)
+        overflowing = np.isinf(ranges)
+    else:
+        ranges = __nonnegative_difference(maxima, minima)
+    # Preserve the melted path's omission of NaN ranges from nonfinite inputs.
+    weights = Series(ranges).rank().to_numpy() if skipna else ss.rankdata(ranges, method="average")
+    if overflowing.any():
+        weights = weights.copy()
+        halves = maxima[overflowing] / 2 - minima[overflowing] / 2
+        weights[overflowing] = np.sum(~overflowing) + ss.rankdata(halves)
+    return weights
+
+
 def __paired_differences(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     magnitudes = __nonnegative_difference(np.maximum(x, y), np.minimum(x, y))
     return np.where(x >= y, 1.0, -1.0) * magnitudes
@@ -1793,8 +1817,7 @@ def posthoc_quade(
         values, groups = matrix
         b, k = values.shape
         ranks = ss.rankdata(values, axis=1, method="average").astype(float)
-        ranges = __nonnegative_difference(values.max(axis=1), values.min(axis=1))
-        weights = ss.rankdata(ranges, method="average")
+        weights = __quade_range_ranks(values.max(axis=1), values.min(axis=1))
         centered = ranks - (k + 1.0) / 2.0
         scores = centered * weights[:, None]
         A = np.sum(scores**2.0)
@@ -1832,10 +1855,10 @@ def posthoc_quade(
     x["r"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
     block_values = x.groupby(_block_id_col, observed=True)[_y_col]
     block_minima = block_values.min()
-    ranges = __nonnegative_difference(
-        __numeric_array(block_values.max()), __numeric_array(block_minima)
+    weights = __quade_range_ranks(
+        __numeric_array(block_values.max()), __numeric_array(block_minima), skipna=True
     )
-    q = Series(ranges, index=block_minima.index).rank()
+    q = Series(weights, index=block_minima.index)
     x["rr"] = x["r"] - (k + 1) / 2
     # Mapping categorical block labels gives categorical weights.
     block_weights = x[_block_id_col].map(q).astype(float)
