@@ -196,3 +196,18 @@ def test_page_hypothesis_uses_treatment_order_not_subject_labels(
 
     np.testing.assert_allclose(actual, expected)
     pd.testing.assert_frame_equal(data, original)
+
+
+@pytest.mark.parametrize("sort", [True, False])
+@pytest.mark.parametrize("alternative", ["greater", "less", "two-sided"])
+def test_page_wide_categorical_order(sort, alternative):
+    columns = pd.CategoricalIndex(
+        ["B", "A", "C"], categories=["C", "B", "A", "unused"], ordered=True
+    )
+    data = pd.DataFrame([[2, 3, 1]] * 10, columns=columns)
+    expected_order = ["C", "B", "A"] if sort else ["B", "A", "C"]
+    expected = sp.test_page(data[expected_order].to_numpy(), alternative=alternative)
+
+    actual = sp.test_page(data, sort=sort, alternative=alternative)
+
+    np.testing.assert_allclose(actual, expected)
