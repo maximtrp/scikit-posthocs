@@ -289,6 +289,15 @@ def test_maximal_cliques_match_exhaustive_search(seed):
     assert set(map(frozenset, cliques)) == expected
 
 
+def test_cd_diagram_label_props_can_set_the_label_color(axes):
+    ranks = {"a": 1.0, "b": 2.0, "c": 3.0}
+    p_values = pd.DataFrame(np.eye(3), index=list("abc"), columns=list("abc"))
+
+    result = sp.critical_difference_diagram(ranks, p_values, ax=axes, label_props={"color": "red"})
+
+    assert [label.get_color() for label in result["labels"]] == ["red"] * 3
+
+
 @pytest.mark.parametrize("extra_colors", [0, 2])
 @pytest.mark.parametrize("left_only", [False, True])
 @pytest.mark.parametrize("count", [4, 5])
