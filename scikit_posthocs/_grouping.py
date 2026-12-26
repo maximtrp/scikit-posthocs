@@ -22,7 +22,9 @@ def compact_letter_display(
     ----------
     p_values : Union[DataFrame, np.ndarray]
         Symmetric matrix of p-values from any ``posthoc_*`` function.
-        Diagonal values are ignored (treated as non-significant).
+        Diagonal values are ignored (treated as non-significant). For a DataFrame
+        whose row and column labels differ in order, columns are aligned to the
+        row labels. Both axes must then uniquely identify the same groups.
 
     alpha : float = 0.05
         Significance level. Pairs with p-values >= alpha are considered
@@ -47,7 +49,8 @@ def compact_letter_display(
     ------
     ValueError
         If the number of letter groups exceeds the available alphabet
-        length (52: a-z then A-Z).
+        length (52: a-z then A-Z), or differently ordered DataFrame axes
+        cannot be uniquely aligned by their labels.
 
     Warns
     -----
@@ -86,6 +89,28 @@ def compact_letter_display(
     4     b
     Name: letters, dtype: str
     """
+    if isinstance(p_values, DataFrame) and not p_values.index.equals(p_values.columns):
+        # The algorithm uses row positions for both axes. Align columns first
+        # so a column permutation cannot change the group relationships.
+        # Object indexes match scalar labels, not interval containment or
+        # date parsing performed by specialized Index.get_indexer methods.
+        row_labels = Index(p_values.index.tolist(), dtype=object, tupleize_cols=False)
+        col_labels = Index(p_values.columns.tolist(), dtype=object, tupleize_cols=False)
+        if (
+            len(row_labels) != len(col_labels)
+            or not row_labels.is_unique
+            or not col_labels.is_unique
+        ):
+            raise ValueError(
+                "DataFrame row and column labels must uniquely identify the same groups."
+            )
+        col_indexer = col_labels.get_indexer(row_labels)
+        if (col_indexer < 0).any() or len(np.unique(col_indexer)) != len(row_labels):
+            raise ValueError(
+                "DataFrame row and column labels must uniquely identify the same groups."
+            )
+        p_values = p_values.iloc[:, col_indexer]
+
     pv = np.asarray(p_values, dtype=float)
     k = pv.shape[0]
 
