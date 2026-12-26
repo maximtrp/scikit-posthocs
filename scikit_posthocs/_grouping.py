@@ -26,7 +26,8 @@ def compact_letter_display(
 
     alpha : float = 0.05
         Significance level. Pairs with p-values >= alpha are considered
-        not significantly different.
+        not significantly different. So are pairs with an undefined (NaN)
+        p-value.
 
     names : Optional[List] = None
         Group names used as the index of the returned Series. If ``None``
@@ -93,8 +94,9 @@ def compact_letter_display(
         names = list(p_values.index) if isinstance(p_values, DataFrame) else list(range(k))
 
     # Build "not significantly different" boolean matrix.
-    # Diagonal and negative sentinels (posthoc_* use -1 on diagonal) are non-significant.
-    same = (pv >= alpha) | (pv < 0)
+    # Diagonal, negative sentinels (posthoc_* use -1 on diagonal) and undefined
+    # p-values are non-significant.
+    same = (pv >= alpha) | (pv < 0) | np.isnan(pv)
     np.fill_diagonal(same, True)
 
     alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"

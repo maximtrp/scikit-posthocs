@@ -148,6 +148,12 @@ def test_compact_letters_treat_p_equal_to_alpha_as_nonsignificant():
     assert sp.compact_letter_display([[1, 0.05], [0.05, 1]], alpha=0.051).tolist() == ["a ", " b"]
 
 
+@pytest.mark.parametrize(("p_value", "letters"), [(0.01, ["a ", "a ", " b"]), (0.5, ["a"] * 3)])
+def test_compact_letters_join_groups_with_an_undefined_p_value(p_value, letters):
+    p_values = [[1, np.nan, p_value], [np.nan, 1, p_value], [p_value, p_value, 1]]
+    assert sp.compact_letter_display(p_values).tolist() == letters
+
+
 def test_compact_letters_use_the_whole_alphabet():
     letters = sp.compact_letter_display(np.eye(52))
 
