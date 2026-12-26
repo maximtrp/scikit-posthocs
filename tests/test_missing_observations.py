@@ -33,6 +33,21 @@ def test_npm_missing_values_match_complete_input():
     np.testing.assert_array_equal(actual.index, expected.index)
 
 
+@pytest.mark.parametrize("function", [sp.posthoc_mannwhitney, sp.posthoc_tukey_hsd])
+@pytest.mark.parametrize("input_type", ["list", "array", "dataframe"])
+def test_unequal_groups_padded_with_missing_values_match_complete_input(function, input_type):
+    complete = [[1, 2, 4, 5, 8], [3, 5, 6, 9], [2, 4, 7, 8, 12, 13]]
+    padded = [group + [np.nan] * (6 - len(group)) for group in complete]
+    kwargs = {}
+    if input_type == "array":
+        padded = np.array(padded)
+    elif input_type == "dataframe":
+        padded = pd.DataFrame({"value": np.ravel(padded), "group": [1] * 6 + [2] * 6 + [3] * 6})
+        kwargs = {"val_col": "value", "group_col": "group"}
+
+    pd.testing.assert_frame_equal(function(padded, **kwargs), function(complete))
+
+
 @pytest.mark.parametrize("function", [sp.test_mackwolfe, sp.test_osrt, sp.test_jonckheere])
 def test_independent_omnibus_missing_values_match_complete_input(function):
     complete = [[1, 2, 4, 5, 8], [3, 5, 6, 9, 10], [2, 4, 7, 8, 12]]
