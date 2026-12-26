@@ -59,8 +59,8 @@ def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndar
 def __quade_range_ranks(
     maxima: np.ndarray, minima: np.ndarray, *, skipna: bool = False
 ) -> np.ndarray:
-    """Rank ranges, comparing overflowing finite differences with exact binary keys."""
-    overflowing = np.array([], dtype=int)
+    """Rank ranges, halving only the endpoints of overflowing finite differences."""
+    overflowing = np.array([], dtype=bool)
     if (
         np.issubdtype(maxima.dtype, np.floating)
         and np.isfinite(maxima).all()
@@ -68,30 +68,15 @@ def __quade_range_ranks(
     ):
         with np.errstate(over="ignore"):
             ranges = __nonnegative_difference(maxima, minima)
-        overflowing = np.flatnonzero(np.isposinf(ranges))
+        overflowing = np.isinf(ranges)
     else:
         ranges = __nonnegative_difference(maxima, minima)
     # Preserve the melted path's omission of NaN ranges from nonfinite inputs.
     weights = Series(ranges).rank().to_numpy() if skipna else ss.rankdata(ranges, method="average")
-    if overflowing.size:
+    if overflowing.any():
         weights = weights.copy()
-        ratios = [
-            (a.as_integer_ratio(), b.as_integer_ratio())
-            for a, b in zip(maxima[overflowing], minima[overflowing])
-        ]
-        denominator = max(d for pair in ratios for _, d in pair)
-        keys = [a * (denominator // d) - b * (denominator // e) for (a, d), (b, e) in ratios]
-        order = sorted(range(len(keys)), key=keys.__getitem__)
-        # In the same dtype, rounding places every overflowing range after the finite ones.
-        # Keep the historical ties of differences that round to finite values.
-        offset = ranges.size - overflowing.size
-        left = 0
-        while left < len(order):
-            right = left + 1
-            while right < len(order) and keys[order[right]] == keys[order[left]]:
-                right += 1
-            weights[overflowing[order[left:right]]] = offset + (left + 1 + right) / 2
-            left = right
+        halves = maxima[overflowing] / 2 - minima[overflowing] / 2
+        weights[overflowing] = np.sum(~overflowing) + ss.rankdata(halves)
     return weights
 
 
