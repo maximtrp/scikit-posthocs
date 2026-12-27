@@ -144,3 +144,45 @@ def test_page_drops_entire_incomplete_block():
     actual = sp.test_page(incomplete)
 
     np.testing.assert_allclose(actual, expected)
+
+
+OUTLIER_SAMPLE = np.array([1.0, np.nan, 3.0, 2.0, 100.0, 4.0, np.nan, 5.0])
+
+
+def test_iqr_ignores_and_keeps_missing_values():
+    outlier = OUTLIER_SAMPLE == 100
+
+    def iqr(ret):
+        return sp.outliers_iqr(OUTLIER_SAMPLE, ret=ret)
+
+    np.testing.assert_array_equal(iqr("filtered"), OUTLIER_SAMPLE[~outlier])
+    np.testing.assert_array_equal(iqr("outliers"), [100])
+    np.testing.assert_array_equal(iqr("indices"), np.flatnonzero(~outlier))
+    np.testing.assert_array_equal(iqr("outliers_indices"), [4])
+
+
+@pytest.mark.parametrize(
+    "function, kwargs",
+    [(sp.outliers_grubbs, {}), (sp.outliers_tietjen, {"k": 1})],
+)
+@pytest.mark.parametrize("dtype", [float, object])
+def test_single_step_outlier_tests_ignore_and_keep_missing_values(function, kwargs, dtype):
+    values = OUTLIER_SAMPLE.astype(dtype)
+    assert function(values, hypo=True, **kwargs)
+    filtered = function(values, **kwargs)
+    assert filtered.dtype == values.dtype
+    np.testing.assert_array_equal(filtered.astype(float), OUTLIER_SAMPLE[OUTLIER_SAMPLE != 100])
+
+
+def test_gesd_ignores_and_keeps_missing_values(capsys):
+    complete = OUTLIER_SAMPLE[~np.isnan(OUTLIER_SAMPLE)]
+    sp.outliers_gesd(complete, 2, report=True)
+    expected_report = capsys.readouterr().out
+
+    filtered = sp.outliers_gesd(OUTLIER_SAMPLE, 2, report=True)
+
+    assert capsys.readouterr().out == expected_report
+    np.testing.assert_array_equal(filtered, [1, 2, 3, 4, 5, np.nan, np.nan])
+    np.testing.assert_array_equal(
+        sp.outliers_gesd(OUTLIER_SAMPLE, 2, hypo=True), OUTLIER_SAMPLE == 100
+    )
