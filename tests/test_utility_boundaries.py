@@ -1,6 +1,7 @@
 """Exact thresholds, rare branches and drawn output of the outlier, letter and plotting tools."""
 
 import itertools
+import warnings
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -151,7 +152,66 @@ def test_compact_letters_treat_p_equal_to_alpha_as_nonsignificant():
 @pytest.mark.parametrize(("p_value", "letters"), [(0.01, ["a ", "a ", " b"]), (0.5, ["a"] * 3)])
 def test_compact_letters_join_groups_with_an_undefined_p_value(p_value, letters):
     p_values = [[1, np.nan, p_value], [np.nan, 1, p_value], [p_value, p_value, 1]]
-    assert sp.compact_letter_display(p_values).tolist() == letters
+    with pytest.warns(UserWarning, match=r"undefined p-values.*\(x, y\)"):
+        actual = sp.compact_letter_display(p_values, names=["x", "y", "z"])
+    assert actual.tolist() == letters
+
+
+def test_compact_letters_shorten_a_long_list_of_undefined_pairs():
+    with pytest.warns(UserWarning, match=r"\(10\).*\(0, 1\).*\(1, 2\), \.\.\.$"):
+        sp.compact_letter_display(np.full((5, 5), np.nan))
+
+
+def test_compact_letters_ignore_an_undefined_diagonal():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        letters = sp.compact_letter_display([[np.nan, 0.5], [0.5, np.nan]])
+    assert letters.tolist() == ["a", "a"]
+
+
+CONTROL_TESTS = [
+    pytest.param(sp.posthoc_dunnett, {}, id="dunnett"),
+    pytest.param(sp.posthoc_steel, {}, id="steel"),
+    pytest.param(sp.posthoc_demsar, {}, id="demsar"),
+    pytest.param(sp.posthoc_demsar, {"sort": True}, id="demsar-sorted"),
+]
+
+
+def control_comparison(function, options, groups):
+    values = np.array([[1, 4, 9], [2, 6, 7], [3, 5, 8], [1, 7, 9]])[:, : len(groups)]
+    data = pd.DataFrame(values, columns=groups)
+    columns = {}
+    if function is not sp.posthoc_demsar:
+        data = data.melt(var_name="group", value_name="value")
+        columns = {"val_col": "value", "group_col": "group"}
+    return function(data, control=groups[0], **columns, **options)
+
+
+@pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
+@pytest.mark.parametrize("groups", [["a", "b", "c"], [0, 1, 2]], ids=["names", "numbers"])
+def test_compact_letters_reject_comparisons_with_a_control(function, options, groups):
+    p_values = control_comparison(function, options, groups)
+    with pytest.raises(ValueError, match=f"control {groups[0]!r}.*sign_table"):
+        sp.compact_letter_display(p_values)
+
+
+@pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
+def test_compact_letters_accept_a_control_and_a_single_treatment(function, options):
+    p_values = control_comparison(function, options, ["a", "b"])
+    expected = sp.compact_letter_display(p_values.to_numpy())
+    assert sp.compact_letter_display(p_values).tolist() == expected.tolist()
+
+
+@pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
+def test_sign_table_leaves_pairs_without_the_control_blank(function, options):
+    table = sp.sign_table(control_comparison(function, options, ["a", "b", "c"]))
+    assert table.loc["b", "c"] == table.loc["c", "b"] == ""
+    assert "" not in table.loc["a"].tolist()
+
+
+def test_sign_table_shows_undefined_p_values_without_a_control():
+    table = sp.sign_table(pd.DataFrame([[1, np.nan], [np.nan, 1]]))
+    assert [str(cell) for cell in table.to_numpy().ravel()] == ["-", "nan", "nan", "-"]
 
 
 def test_compact_letters_use_the_whole_alphabet():
