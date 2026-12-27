@@ -124,6 +124,38 @@ def test_sign_plot_preserves_values_and_encodes_heatmap_categories(flat, labels,
         plt.close(figure)
 
 
+@pytest.mark.parametrize("input_type", ["array", "dataframe"])
+@pytest.mark.parametrize("missing", [False, True])
+def test_flat_sign_plot_accepts_sign_array_output(input_type, missing):
+    names = ["z", "a", "m"]
+    p_values = np.array([[1, 0.001, 0.2], [0.001, 1, 0.03], [0.2, 0.03, 1]])
+    expected = np.array([[-1, 1, 0], [1, -1, 1], [0, 1, -1]], dtype=float)
+    if missing:
+        p_values[0, 1] = p_values[1, 0] = np.nan
+        expected[0, 1] = expected[1, 0] = np.nan
+    data = sp.sign_array(p_values)
+    if input_type == "dataframe":
+        data = pd.DataFrame(data, index=names, columns=names)
+    figure, ax = plt.subplots()
+    try:
+        sp.sign_plot(data, g=names, flat=True, ax=ax)
+        encoded = ax.collections[0].get_array().astype(float).filled(np.nan).reshape(3, 3)
+        np.testing.assert_array_equal(encoded, expected)
+    finally:
+        plt.close(figure)
+
+
+@pytest.mark.parametrize("diagonal", [1.0, -1.0])
+def test_flat_sign_plot_rejects_p_values(diagonal):
+    p_values = np.array([[diagonal, 0.001, 0], [0.001, diagonal, 1], [0, 1, diagonal]])
+    figure, ax = plt.subplots()
+    try:
+        with pytest.raises(ValueError, match="sign_array"):
+            sp.sign_plot(p_values, flat=True, ax=ax)
+    finally:
+        plt.close(figure)
+
+
 @pytest.mark.parametrize("left_only", [False, True])
 @pytest.mark.parametrize(
     "palette_type", ["estimator_dict", "estimator_list", "hue_default", "hue_list", "hue_dict"]

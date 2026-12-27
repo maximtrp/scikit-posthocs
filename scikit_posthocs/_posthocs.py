@@ -33,6 +33,12 @@ def __as_numeric(values: Series) -> Series:
     return values
 
 
+def __text_to_numeric(values: Series) -> Series:
+    """Read the numbers of an array that string labels turned into strings."""
+    values = values.where(values != "nan").replace({"True": "1", "False": "0"})
+    return to_numeric(values)
+
+
 def __group_samples(values: Series, labels: Series, dropna: bool = False) -> list[np.ndarray]:
     """Split values in the order of ``labels.unique()``."""
     # pandas 1.5 cannot look up some label types, such as timedelta, with get_group.
@@ -196,6 +202,10 @@ def __convert_to_df(
 
         cols_vals = [v for _, v in sorted(cols.items())]
         x = DataFrame(a, columns=cols_vals)
+        if a.dtype.kind == "U":
+            # Missing values stay, so that they are handled as in a DataFrame.
+            x[val_col] = __text_to_numeric(x[val_col])
+            return x, val_col, group_col
         x[val_col] = __as_numeric(x[val_col])
         return x.dropna(), val_col, group_col
 
@@ -241,7 +251,11 @@ def __convert_to_block_df(
 
     elif melted:
         if not isinstance(a, DataFrame):
-            a = DataFrame(np.array(a))
+            a = np.array(a)
+            is_text = a.dtype.kind == "U"
+            a = DataFrame(a)
+            if is_text:
+                a[y_col] = __text_to_numeric(a[y_col])
 
         if a[block_col].duplicated().sum() > 0 and block_id_col is None:
             raise ValueError(
@@ -590,8 +604,8 @@ def posthoc_nemenyi(
         (categorical). Must be specified if `a` is a pandas DataFrame object.
 
     dist : str, optional
-        Method for determining the p value. The default distribution is "chi"
-        (chi-squared), else "tukey" (studentized range).
+        Method for determining the p value: "chi" (chi-squared, default) or
+        "tukey" (studentized range). Values are case-sensitive.
 
     sort : bool, optional
         Specifies whether to sort DataFrame by group_col or not. Recommended
@@ -601,6 +615,11 @@ def posthoc_nemenyi(
     -------
     result : pandas.DataFrame
         P values.
+
+    Raises
+    ------
+    ValueError
+        If `dist` is not a scalar string equal to "chi" or "tukey".
 
     Warns
     -----
@@ -626,6 +645,9 @@ def posthoc_nemenyi(
     >>> x = [[1,2,3,5,1], [12,31,54, np.nan], [10,12,6,74,11]]
     >>> sp.posthoc_nemenyi(x)
     """
+
+    if not isinstance(dist, str) or dist not in ("chi", "tukey"):
+        raise ValueError("dist must be one of 'chi' or 'tukey'")
 
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
     x = x.dropna(subset=[_val_col, _group_col])
@@ -1683,8 +1705,8 @@ def posthoc_quade(
         block labels occur more than once.
 
     dist : str, optional
-        Method for determining p values.
-        The default distribution is "t", else "normal". The normal
+        Method for determining p values: "t" (default) or "normal". Values
+        are case-sensitive. The normal
         approximation divides the difference of two score sums by its
         standard deviation under the null hypothesis, sqrt(2 A / (k - 1)),
         where A is the sum of the squared scores. It is the limit of the
@@ -1716,6 +1738,11 @@ def posthoc_quade(
     result : pandas.DataFrame
         P values.
 
+    Raises
+    ------
+    ValueError
+        If `dist` is not a scalar string equal to "t" or "normal".
+
     References
     ----------
     .. [1] W. J. Conover (1999), Practical nonparametric Statistics, 3rd. Edition,
@@ -1736,6 +1763,9 @@ def posthoc_quade(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_quade(x)
     """
+
+    if not isinstance(dist, str) or dist not in ("t", "normal"):
+        raise ValueError("dist must be one of 't' or 'normal'")
 
     def compare_stats_t(i, j):
         dif = np.abs(S[groups[i]] - S[groups[j]])
@@ -2190,7 +2220,8 @@ def posthoc_tukey_hsd(
 
     Notes
     -----
-    Refer to `scipy.stats.tukey_hsd` for details of the test.
+    Refer to `scipy.stats.tukey_hsd` for details of the test. Missing values are
+    excluded from each group.
 
     Examples
     --------
@@ -2204,7 +2235,7 @@ def posthoc_tukey_hsd(
     x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
 
-    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col]))
+    results = ss.tukey_hsd(*__group_samples(x[_val_col], x[_group_col], dropna=True))
 
     return DataFrame(results.pvalue, index=groups, columns=groups)
 
@@ -2281,6 +2312,7 @@ def posthoc_mannwhitney(
     Notes
     -----
     Refer to `scipy.stats.mannwhitneyu` reference page for further details.
+    Missing values are excluded from each group.
 
     Examples
     --------
@@ -2294,7 +2326,7 @@ def posthoc_mannwhitney(
     groups = x[_group_col].unique()
     x_len = groups.size
     vs = np.zeros((x_len, x_len))
-    samples = __group_samples(x[_val_col], x[_group_col])
+    samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
     tri_upper = np.triu_indices(vs.shape[0], 1)
     tri_lower = np.tril_indices(vs.shape[0], -1)
     vs[:, :] = 0
