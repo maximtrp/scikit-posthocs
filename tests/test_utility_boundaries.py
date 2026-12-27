@@ -355,6 +355,63 @@ def test_maximal_cliques_match_exhaustive_search(seed):
     assert set(map(frozenset, cliques)) == expected
 
 
+def draw_cd_diagram(ax, **options):
+    ranks = {"a": 1.0, "b": 2.0, "c": 3.0}
+    p_values = pd.DataFrame([[1, 0.5, 0], [0.5, 1, 0], [0, 0, 1]], index=ranks, columns=ranks)
+    return sp.critical_difference_diagram(ranks, p_values, ax=ax, **options)
+
+
+def test_cd_diagram_label_props_can_set_the_label_color(axes):
+    result = draw_cd_diagram(axes, label_props={"color": "red"})
+
+    assert [label.get_color() for label in result["labels"]] == ["red"] * 3
+
+
+@pytest.mark.parametrize("name", ["color", "c"])
+@pytest.mark.parametrize(
+    "colors",
+    [
+        {"color_palette": {"a": "red", "b": "green", "c": "blue"}},
+        {"color_palette": ["red", "green", "blue"], "left_only": True},
+        {
+            "color_palette": {1: "red", 2: "green", 3: "blue"},
+            "hue": {"a": 1, "b": 2, "c": 3},
+        },
+    ],
+    ids=["dict", "list", "hue"],
+)
+def test_cd_diagram_elbow_color_leaves_the_palette_to_markers_and_labels(axes, colors, name):
+    result = draw_cd_diagram(axes, elbow_props={name: "gray"}, **colors)
+
+    assert [elbow.get_color() for elbow in result["elbows"]] == ["gray"] * 3
+    assert [label.get_color() for label in result["labels"]] == ["red", "green", "blue"]
+    for marker, color in zip(result["markers"], ["red", "green", "blue"]):
+        np.testing.assert_array_equal(marker.get_facecolor(), [to_rgba(color)])
+
+
+def test_cd_diagram_marker_props_accept_the_short_color_name(axes):
+    result = draw_cd_diagram(axes, marker_props={"c": "red"})
+
+    for marker in result["markers"]:
+        np.testing.assert_array_equal(marker.get_facecolor(), [to_rgba("red")])
+
+
+def test_cd_diagram_crossbar_props_accept_short_names(axes):
+    result = draw_cd_diagram(axes, crossbar_props={"c": "red", "lw": 5}, cd=1.0)
+
+    assert len(result["crossbars"]) == 1
+    (crossbar,) = result["crossbars"][0]
+    assert (crossbar.get_color(), crossbar.get_linewidth()) == ("red", 5)
+
+
+@pytest.mark.parametrize("names", [("ha", "va"), ("horizontalalignment", "verticalalignment")])
+def test_cd_diagram_label_props_set_the_alignment(axes, names):
+    result = draw_cd_diagram(axes, label_props=dict(zip(names, ("center", "top"))))
+
+    for label in result["labels"]:
+        assert (label.get_ha(), label.get_va()) == ("center", "top")
+
+
 @pytest.mark.parametrize("extra_colors", [0, 2])
 @pytest.mark.parametrize("left_only", [False, True])
 @pytest.mark.parametrize("count", [4, 5])

@@ -3,8 +3,11 @@ from typing import Dict, List, Optional, Set, Tuple, Union
 import numpy as np
 from matplotlib import colors, pyplot
 from matplotlib.axes import Axes
+from matplotlib.cbook import normalize_kwargs
 from matplotlib.colorbar import Colorbar, ColorbarBase
 from matplotlib.colors import ListedColormap
+from matplotlib.lines import Line2D
+from matplotlib.text import Text
 from pandas import DataFrame, Index, Series
 from seaborn import heatmap
 
@@ -484,7 +487,8 @@ def critical_difference_diagram(
 
     elbow_props : dict, optional
         Parameters to be passed to pyplot.plot() when creating the elbow lines,
-        by default None.
+        by default None. If a color is set here along with ``color_palette`` or
+        ``hue``, markers and labels keep the palette colors.
 
     crossbar_props : dict, optional
         Parameters to be passed to pyplot.plot() when creating the crossbars
@@ -568,14 +572,14 @@ def critical_difference_diagram(
         else:
             raise ValueError("color_palette keys are not consistent, or list size too small")
 
-    elbow_props = elbow_props or {}
+    elbow_props = normalize_kwargs(elbow_props, Line2D)
     marker_props = {"zorder": 3, **(marker_props or {})}
-    label_props = {"va": "center", **(label_props or {})}
+    label_props = {"verticalalignment": "center", **normalize_kwargs(label_props, Text)}
     crossbar_props = {
         "color": "k",
         "zorder": 3,
         "linewidth": 2,
-        **(crossbar_props or {}),
+        **normalize_kwargs(crossbar_props, Line2D),
     }
 
     ax = ax or pyplot.gca()
@@ -664,12 +668,8 @@ def critical_difference_diagram(
         """Plot each marker + elbow + label."""
         ypos = lowest_crossbar_ypos - 1
         for idx, (label, rank) in enumerate(points.items()):
-            if not color_palette or len(color_palette) == 0:
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    **elbow_props,
-                )
+            if not color_palette:
+                color = None
             elif hue is not None:
                 if hue_order is None:
                     raise RuntimeError("hue_order was not initialized for hue-based coloring")
@@ -679,32 +679,24 @@ def critical_difference_diagram(
                     if isinstance(color_palette, dict)
                     else color_palette[hue_order.index(group)]
                 )
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    c=color,
-                    **elbow_props,
-                )
             else:
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    c=color_palette[label]
-                    if isinstance(color_palette, Dict)
-                    else color_palette[idx],
-                    **elbow_props,
-                )
+                color = color_palette[label if isinstance(color_palette, dict) else idx]
 
+            elbow, *_ = ax.plot(
+                [xpos, rank, rank],
+                [ypos, ypos, 0],
+                **{"color": color, **elbow_props},
+            )
             elbows.append(elbow)
-            curr_color = elbow.get_color()
-            markers.append(ax.scatter(rank, 0, **{"color": curr_color, **marker_props}))
+            curr_color = elbow.get_color() if color is None else color
+            marker_color = {} if "c" in marker_props else {"color": curr_color}
+            markers.append(ax.scatter(rank, 0, **{**marker_color, **marker_props}))
             labels.append(
                 ax.text(
                     xpos,
                     ypos,
                     label_fmt.format(label=label, rank=rank),
-                    color=curr_color,
-                    **label_props,
+                    **{"color": curr_color, **label_props},
                 )
             )
             ypos -= 1
@@ -722,7 +714,7 @@ def critical_difference_diagram(
         label_fmt=label_fmt_left,
         color_palette=color_palette,
         label_props={
-            "ha": "right",
+            "horizontalalignment": "right",
             **label_props,
         },
     )
@@ -735,14 +727,14 @@ def critical_difference_diagram(
             color_palette=color_palette[: len(ranks)][::-1]
             if (hue is None and isinstance(color_palette, list))
             else color_palette,
-            label_props={"ha": "left", **label_props},
+            label_props={"horizontalalignment": "left", **label_props},
         )
 
     plot_cd(
         cd,
         crossbar_props=crossbar_props,
         label_props={
-            "ha": "center",
+            "horizontalalignment": "center",
             **label_props,
         },
     )
