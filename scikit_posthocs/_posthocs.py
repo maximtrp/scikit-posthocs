@@ -2519,6 +2519,9 @@ def posthoc_scheffe(
 
     A total of m = k(k-1)/2 hypotheses can be tested.
 
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
+
     Parameters
     ----------
     a : Union[list, np.ndarray, DataFrame]
@@ -2566,6 +2569,7 @@ def posthoc_scheffe(
     >>> sp.posthoc_scheffe(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
 
     groups = x[_group_col].unique()
@@ -2607,6 +2611,9 @@ def posthoc_tamhane(
     but unequal groups variances. A total of m = k(k-1)/2 hypotheses can be
     tested. The null hypothesis is tested in the two-tailed test against the
     alternative hypothesis [1]_.
+
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
 
     Parameters
     ----------
@@ -2656,6 +2663,7 @@ def posthoc_tamhane(
     >>> sp.posthoc_tamhane(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
 
     groups = x[_group_col].unique()
@@ -2731,6 +2739,9 @@ def posthoc_tukey(
     tested. The null hypothesis is tested in the two-tailed test against
     the alternative hypothesis [1]_, [2]_.
 
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
+
     Parameters
     ----------
     a : Union[list, np.ndarray, DataFrame]
@@ -2774,6 +2785,7 @@ def posthoc_tukey(
     >>> sp.posthoc_tukey(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
     x_grouped = x.groupby(_group_col, observed=True)[_val_col]
@@ -2809,6 +2821,9 @@ def posthoc_dscf(
     the all-pairs comparison procedures that depend on Kruskal ranks, the DSCF
     test is basically an extension of the U-test as re-ranking is conducted for
     each pairwise test [1]_, [2]_, [3]_.
+
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
 
     Parameters
     ----------
@@ -2860,6 +2875,7 @@ def posthoc_dscf(
     >>> sp.posthoc_dscf(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
     groups = x[_group_col].unique()
     samples = __group_samples(x[_val_col], x[_group_col], dropna=True)
@@ -2915,6 +2931,9 @@ def posthoc_games_howell(
     tested. The null hypothesis is tested in the two-tailed test against the
     alternative hypothesis [1]_.
 
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
+
     Parameters
     ----------
     a : Union[list, np.ndarray, DataFrame]
@@ -2961,6 +2980,7 @@ def posthoc_games_howell(
     >>> sp.posthoc_games_howell(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
 
     groups = x[_group_col].unique()
@@ -3036,6 +3056,9 @@ def posthoc_dunnett_t3(
     tested. The null hypothesis is tested in the two-tailed test against the
     alternative hypothesis [1]_.
 
+    Missing values are excluded. A group without any observations is left out of the
+    comparison and of the result.
+
     Parameters
     ----------
     a : Union[list, np.ndarray, DataFrame]
@@ -3086,6 +3109,7 @@ def posthoc_dunnett_t3(
     >>> sp.posthoc_dunnett_t3(x, val_col='values', group_col='groups')
     """
     x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
+    x = x.dropna(subset=[_val_col, _group_col])
     x = x.sort_values(by=[_group_col], ascending=True) if sort else x
 
     groups = x[_group_col].unique()
