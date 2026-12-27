@@ -264,7 +264,7 @@ def __convert_to_block_df(
                 [a.iloc[:, column] for column in range(a.shape[1])], ignore_index=True
             )
         x[new_block_col] = a.index.take(x[new_block_id_col]).to_numpy()
-        x[new_group_col] = a.columns.take(x[new_group_col]).to_numpy()
+        x[new_group_col] = a.columns.take(x[new_group_col])
 
     elif melted:
         if not isinstance(a, DataFrame):
