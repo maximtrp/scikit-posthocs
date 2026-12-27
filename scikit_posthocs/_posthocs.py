@@ -249,7 +249,14 @@ def __convert_to_block_df(
         x[new_block_col] = a.index.take(x[new_block_id_col]).to_numpy()
         x[new_group_col] = a.columns.take(x[new_group_col]).to_numpy()
 
-    elif isinstance(a, DataFrame) and melted:
+    elif melted:
+        if not isinstance(a, DataFrame):
+            a = np.array(a)
+            is_text = a.dtype.kind == "U"
+            a = DataFrame(a)
+            if is_text:
+                a[y_col] = __text_to_numeric(a[y_col])
+
         if a[block_col].duplicated().sum() > 0 and block_id_col is None:
             raise ValueError(
                 "`block_col` contains duplicated entries, `block_id_col` should be explicitly specified"
@@ -266,31 +273,15 @@ def __convert_to_block_df(
 
     else:
         x = np.array(a)
-        is_text = x.dtype.kind == "U"
         x = DataFrame(x, index=np.arange(x.shape[0]), columns=np.arange(x.shape[1]))
-
-        if not melted:
-            x.columns.name = new_group_col
-            x.index.name = new_block_col
-            x[new_block_id_col] = np.arange(x.shape[0])
-            x = x.reset_index().melt(
-                id_vars=[new_block_col, new_block_id_col],
-                var_name=new_group_col,
-                value_name=new_y_col,
-            )
-
-        else:
-            x.rename(
-                columns={
-                    group_col: new_group_col,
-                    block_col: new_block_col,
-                    y_col: new_y_col,
-                    block_id_col: new_block_id_col,
-                },
-                inplace=True,
-            )
-            if is_text:
-                x[new_y_col] = __text_to_numeric(x[new_y_col])
+        x.columns.name = new_group_col
+        x.index.name = new_block_col
+        x[new_block_id_col] = np.arange(x.shape[0])
+        x = x.reset_index().melt(
+            id_vars=[new_block_col, new_block_id_col],
+            var_name=new_group_col,
+            value_name=new_y_col,
+        )
 
     x[new_y_col] = __as_numeric(x[new_y_col])
     return x, new_y_col, new_group_col, new_block_col, new_block_id_col

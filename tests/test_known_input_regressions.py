@@ -266,3 +266,17 @@ def test_npm_random_permutations_with_zero_exceedances_have_positive_pvalue(monk
 def test_npm_rejects_unsupported_alternative():
     with pytest.raises(ValueError, match="alternative"):
         sp.posthoc_npm_test([[1, 2], [3, 4]], alternative="two-sided", nperm=1)
+
+
+@pytest.mark.parametrize("sort", [False, True])
+def test_melted_array_uses_block_id_col(sort):
+    wide = np.array([[1, 3, 2], [4, 2, 5], [2, 6, 1], [7, 3, 4]])
+    rows, columns = np.indices(wide.shape)
+    data = np.column_stack([rows.ravel(), columns.ravel(), wide.ravel()])
+    columns = {"y_col": 2, "group_col": 1, "block_col": 0, "melted": True, "sort": sort}
+
+    actual = sp.posthoc_nemenyi_friedman(data, block_id_col=0, **columns)
+
+    np.testing.assert_allclose(actual, sp.posthoc_nemenyi_friedman(wide))
+    with pytest.raises(ValueError, match="`block_id_col` should be explicitly specified"):
+        sp.posthoc_nemenyi_friedman(data, **columns)
