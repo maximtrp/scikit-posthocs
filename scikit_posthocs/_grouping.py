@@ -5,6 +5,16 @@ import numpy as np
 from pandas import DataFrame, Index, Series
 
 
+def _warn_about_undefined(pairs: list[tuple], shown: int = 5) -> None:
+    listed = ", ".join(f"({first}, {second})" for first, second in pairs[:shown])
+    warnings.warn(
+        f"Pairs of groups with undefined p-values ({len(pairs)}) are treated as not "
+        f"significantly different: {listed}{', ...' if len(pairs) > shown else ''}",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def compact_letter_display(
     p_values: Union[DataFrame, np.ndarray],
     alpha: float = 0.05,
@@ -21,12 +31,14 @@ def compact_letter_display(
     Parameters
     ----------
     p_values : Union[DataFrame, np.ndarray]
-        Symmetric matrix of p-values from any ``posthoc_*`` function.
+        Symmetric matrix of p-values from a ``posthoc_*`` function that
+        compares all pairs of groups.
         Diagonal values are ignored (treated as non-significant).
 
     alpha : float = 0.05
         Significance level. Pairs with p-values >= alpha are considered
-        not significantly different.
+        not significantly different. So are pairs with an undefined (NaN)
+        p-value.
 
     names : Optional[List] = None
         Group names used as the index of the returned Series. If ``None``
@@ -48,11 +60,16 @@ def compact_letter_display(
     ValueError
         If the number of letter groups exceeds the available alphabet
         length (52: a-z then A-Z).
+        If ``p_values`` only compares groups with a control, as returned by
+        ``posthoc_dunnett``, ``posthoc_steel`` and ``posthoc_demsar``. Letters
+        cannot show that two groups were not compared.
 
     Warns
     -----
     RuntimeWarning
         If the algorithm does not converge within ``maxiter`` iterations.
+    UserWarning
+        If a pair of groups has an undefined p-value.
 
     Notes
     -----
@@ -92,9 +109,21 @@ def compact_letter_display(
     if names is None:
         names = list(p_values.index) if isinstance(p_values, DataFrame) else list(range(k))
 
+    undefined = np.argwhere(np.triu(np.isnan(pv) | np.isnan(pv.T), 1))
+    if undefined.size:
+        attributes = p_values.attrs if isinstance(p_values, DataFrame) else {}
+        if "control" in attributes:
+            raise ValueError(
+                "Letters need p-values for all pairs of groups, but these only compare groups "
+                f"with the control {attributes['control']!r}. Use a test that compares all pairs, "
+                "or `sign_table` to show the significance against the control."
+            )
+        _warn_about_undefined([(names[i], names[j]) for i, j in undefined])
+
     # Build "not significantly different" boolean matrix.
-    # Diagonal and negative sentinels (posthoc_* use -1 on diagonal) are non-significant.
-    same = (pv >= alpha) | (pv < 0)
+    # Diagonal, negative sentinels (posthoc_* use -1 on diagonal) and undefined
+    # p-values are non-significant.
+    same = (pv >= alpha) | (pv < 0) | np.isnan(pv)
     np.fill_diagonal(same, True)
 
     alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"

@@ -66,6 +66,7 @@ def sign_table(
 
     Returns table that can be used in a publication. P values are replaced
     with asterisks: \\* - p < 0.05, \\*\\* - p < 0.01, \\*\\*\\* - p < 0.001.
+    Pairs that a test against a control does not compare are left blank.
 
     Parameters
     ----------
@@ -106,12 +107,14 @@ def sign_table(
         (pv < 0.05) & (pv >= 0.01),
     ]
     ns, three, two, one = (level.fillna(False).astype(bool) for level in levels)
+    not_compared = pv.isna() & ("control" in pv.attrs)
 
     pv = pv.astype(str)
     pv[ns] = "NS"
     pv[three] = "***"
     pv[two] = "**"
     pv[one] = "*"
+    pv[not_compared] = ""
 
     for i in range(pv.shape[0]):
         pv.iat[i, i] = "-"

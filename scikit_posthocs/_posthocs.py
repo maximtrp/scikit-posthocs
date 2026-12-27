@@ -2062,6 +2062,7 @@ def posthoc_dunnett(
             result_df.at[b, a] = dunnett_sr.at[pair]
         for level in levels:
             result_df.at[level, level] = 1.0
+        result_df.attrs["control"] = control
         return result_df
 
 
@@ -3595,6 +3596,7 @@ def posthoc_steel(
             result_df.at[trt, ctl] = steel_sr.at[pair]
         for level in levels:
             result_df.at[level, level] = 1.0
+        result_df.attrs["control"] = control
         return result_df
 
 
@@ -3728,6 +3730,7 @@ def posthoc_demsar(
             result_df.loc[treatments, control] = pvals
             for group in groups:
                 result_df.loc[group, group] = 1.0
+            result_df.attrs["control"] = control
             return result_df
 
     x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
@@ -3773,4 +3776,5 @@ def posthoc_demsar(
             result_df.loc[trt, ctl] = demsar_sr[pair]
         for level in levels:
             result_df.loc[level, level] = 1.0
+        result_df.attrs["control"] = control
         return result_df
