@@ -20,6 +20,43 @@ def test_independent_posthoc_missing_values_match_complete_input(function):
     np.testing.assert_array_equal(actual.index, expected.index)
 
 
+@pytest.mark.parametrize(
+    "function",
+    [
+        sp.posthoc_scheffe,
+        sp.posthoc_tamhane,
+        sp.posthoc_tukey,
+        sp.posthoc_dscf,
+        sp.posthoc_games_howell,
+        sp.posthoc_dunnett_t3,
+        sp.posthoc_lsd,
+        sp.posthoc_snk,
+        sp.posthoc_duncan,
+    ],
+)
+@pytest.mark.parametrize("input_type", ["list", "dataframe", "categorical"])
+@pytest.mark.parametrize("sort", [False, True])
+def test_group_without_observations_does_not_change_other_p_values(function, input_type, sort):
+    complete = [[1, 2, 4, 5, 8], [3, 5, 6, 9, 10], [6, 9, 11, 12, 15]]
+    padded = [complete[0], [np.nan] * 5, *complete[1:]]
+    kwargs = {"sort": sort}
+    if input_type == "list":
+        expected = function(complete, **kwargs)
+        expected.index = expected.columns = [1, 3, 4]
+    else:
+        padded = pd.DataFrame({"value": np.ravel(padded), "group": np.repeat(list("acbd"), 5)})
+        if input_type == "categorical":
+            padded["group"] = padded["group"].astype("category")
+        kwargs.update(val_col="value", group_col="group")
+        expected = function(padded[padded["group"] != "c"], **kwargs)
+
+    actual = function(padded, **kwargs)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-12)
+    assert actual.index.tolist() == expected.index.tolist()
+    assert actual.columns.tolist() == expected.columns.tolist()
+
+
 def test_npm_missing_values_match_complete_input():
     complete = [[1, 2, 4, 5, 8], [3, 5, 6, 9, 10], [2, 4, 7, 8, 12]]
     padded = [group + [np.nan] for group in complete]
