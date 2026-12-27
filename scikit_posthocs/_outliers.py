@@ -19,7 +19,8 @@ def outliers_iqr(
     ----------
     x : Union[List, np.ndarray]
         An array, any object exposing the array interface, containing
-        observations to check for outliers.
+        observations to check for outliers. Missing values are ignored
+        when the limits are computed and are treated as non-outliers.
 
     ret : str = 'filtered'
         Specifies object to be returned. Available options are:
@@ -55,12 +56,12 @@ def outliers_iqr(
     arr = np.asarray(x)
 
     values = arr.astype(float) if arr.dtype.kind in "bO" else arr
-    q1, q3 = np.percentile(values, [25, 75])
+    q1, q3 = np.nanpercentile(values, [25, 75])
     iqr = q3 - q1
     ll = q1 - iqr * coef
     ul = q3 + iqr * coef
 
-    non_outlier_mask = (values >= ll) & (values <= ul)
+    non_outlier_mask = np.isnan(values) | ((values >= ll) & (values <= ul))
 
     if ret == "indices":
         return np.where(non_outlier_mask)[0]
@@ -70,6 +71,11 @@ def outliers_iqr(
         return np.where(~non_outlier_mask)[0]
     else:
         return arr[non_outlier_mask]
+
+
+def _is_nan(values):
+    """Locate NaN, the only value that differs from itself, also in object arrays."""
+    return values != values
 
 
 def _rescale(values):
@@ -110,7 +116,8 @@ def outliers_grubbs(
     ----------
     x : Union[List, np.ndarray]
         An array, any object exposing the array interface, containing
-        data to test for an outlier in.
+        data to test for an outlier in. Missing values are ignored in the test
+        and kept in a filtered array.
 
     hypo : bool = False
         Specifies whether to return a bool value of a hypothesis test result.
@@ -143,8 +150,9 @@ def outliers_grubbs(
     [199.31, 199.53, 200.19, 200.82, 201.92, 201.95, 202.18]
     """
     arr = np.copy(x)
-    ind, G = _outlier_statistic(arr)
-    N = len(arr)
+    observed = np.flatnonzero(~_is_nan(arr))
+    ind, G = _outlier_statistic(arr[observed])
+    N = observed.size
     t_value = t.ppf(1 - alpha / (2 * N), N - 2)
     result = G > (N - 1) / np.sqrt(N) * np.sqrt(t_value**2 / (N - 2 + t_value**2))
 
@@ -152,7 +160,7 @@ def outliers_grubbs(
         return result
     else:
         if result:
-            return np.delete(arr, ind)
+            return np.delete(arr, observed[ind])
         else:
             return arr
 
@@ -172,7 +180,8 @@ def outliers_tietjen(
     ----------
     x : Union[List, np.ndarray]
         An array, any object exposing the array interface, containing
-        data to test for an outlier in.
+        data to test for an outlier in. Missing values are ignored in the test
+        and kept in a filtered array.
 
     k : int
         Number of potential outliers to test for. Function tests for
@@ -213,7 +222,8 @@ def outliers_tietjen(
     0.2 ,  0.39,  0.48,  0.63])
     """
     arr = np.copy(x)
-    n = arr.size
+    observed = np.flatnonzero(~_is_nan(arr))
+    n = observed.size
 
     def tietjen(x_, k_):
         x_mean = x_.mean()
@@ -222,7 +232,7 @@ def outliers_tietjen(
         E = np.sum((z[:-k_] - z[:-k_].mean()) ** 2) / np.sum((z - x_mean) ** 2)
         return E
 
-    scaled = _rescale(arr)
+    scaled = _rescale(arr[observed])
     e_x = tietjen(scaled, k)
     simulations = 10000
     e_norm = np.empty(simulations)
@@ -253,7 +263,7 @@ def outliers_tietjen(
     else:
         if result:
             ind = np.argpartition(np.abs(scaled - scaled.mean()), -k)[-k:]
-            return np.delete(arr, ind)
+            return np.delete(arr, observed[ind])
         else:
             return arr
 
@@ -273,7 +283,8 @@ def outliers_gesd(
     ----------
     x : Union[List, np.ndarray]
         An array, any object exposing the array interface, containing
-        data to test for outliers.
+        data to test for outliers. Missing values are ignored in the test
+        and kept in a filtered array.
 
     outliers : int = 5
         Number of potential outliers to test for. Test is two-tailed, i.e.
@@ -341,8 +352,8 @@ def outliers_gesd(
     data = data_proc[argsort_index]
     sorted_positions = np.empty(data_proc.size, dtype=np.intp)
     sorted_positions[argsort_index] = np.arange(data_proc.size)
-    n = data_proc.size
-    active = np.ones(n, dtype=bool)
+    active = ~_is_nan(data_proc)
+    n = np.count_nonzero(active)
     # Removals are tracked in two index spaces: positions in the sorted array,
     # used to filter it, and positions in the input array, used for the mask.
     removed = np.empty(outliers, dtype=np.intp)
@@ -395,7 +406,7 @@ def outliers_gesd(
     # for which the test statistic is greater
     # than the critical value and return the result
     if hypo:
-        mask = np.zeros(n, dtype=bool)
+        mask = np.zeros(data_proc.size, dtype=bool)
         if any(rs > ls):
             mask[removed_input[: np.max(np.where(rs > ls)) + 1]] = True
         return mask
