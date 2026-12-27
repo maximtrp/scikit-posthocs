@@ -59,24 +59,17 @@ def __nonnegative_difference(larger: np.ndarray, smaller: np.ndarray) -> np.ndar
 def __quade_range_ranks(
     maxima: np.ndarray, minima: np.ndarray, *, skipna: bool = False
 ) -> np.ndarray:
-    """Rank ranges, halving only the endpoints of overflowing finite differences."""
-    overflowing = np.array([], dtype=bool)
-    if (
-        np.issubdtype(maxima.dtype, np.floating)
-        and np.isfinite(maxima).all()
-        and np.isfinite(minima).all()
-    ):
-        with np.errstate(over="ignore"):
-            ranges = __nonnegative_difference(maxima, minima)
-        overflowing = np.isinf(ranges)
-    else:
+    """Rank ranges, also when finite endpoints are too far apart for a finite difference."""
+    with np.errstate(over="ignore"):
         ranges = __nonnegative_difference(maxima, minima)
     # Preserve the melted path's omission of NaN ranges from nonfinite inputs.
     weights = Series(ranges).rank().to_numpy() if skipna else ss.rankdata(ranges, method="average")
-    if overflowing.any():
+    infinite = np.isinf(ranges)
+    if infinite.any():
         weights = weights.copy()
-        halves = maxima[overflowing] / 2 - minima[overflowing] / 2
-        weights[overflowing] = np.sum(~overflowing) + ss.rankdata(halves)
+        # Halves of finite endpoints cannot overflow, so only truly infinite ranges stay infinite.
+        halves = maxima[infinite] / 2 - minima[infinite] / 2
+        weights[infinite] = np.sum(ranges < np.inf) + ss.rankdata(halves)
     return weights
 
 

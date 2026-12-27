@@ -254,6 +254,17 @@ def test_nonfinite_input_ranges_retain_historical_nan_policy(form):
         np.testing.assert_array_equal(actual, p)
 
 
+@pytest.mark.parametrize("form", ["array", "melted"])
+@pytest.mark.parametrize("dist", ["t", "normal"])
+def test_overflowing_ranges_rank_below_truly_infinite_ranges(form, dist):
+    values = np.ldexp(np.vstack([X, [[0, 1, np.inf], [-np.inf, 0, 1]]]), 1022)
+    # The last two blocks keep their ranks and share the largest range.
+    equivalent = np.vstack([X, [[0, 1, 100], [-99, 0, 1]]])
+    data, kwargs = as_input(values, form)
+    actual = sp.posthoc_quade(data, dist=dist, **kwargs)
+    np.testing.assert_allclose(actual, expected_matrix(equivalent, dist), rtol=1e-13, atol=0)
+
+
 def test_finite_rounding_ties_are_outside_overflow_scope():
     maximum = np.finfo(float).max
     maxima = np.array([maximum, maximum])
