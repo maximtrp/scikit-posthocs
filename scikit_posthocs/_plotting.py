@@ -454,8 +454,9 @@ def critical_difference_diagram(
         Indicates the rank value for each sample or estimator (as keys or index).
 
     sig_matrix : DataFrame
-        The corresponding p-value matrix outputted by post-hoc tests, with
-        indices matching the labels in the ranks argument.
+        The corresponding p-value matrix outputted by post-hoc tests that
+        compare all pairs of groups, with indices matching the labels in the
+        ranks argument.
 
     alpha : float, optional = 0.05
         Significance level. Default is 0.05.
@@ -522,6 +523,13 @@ def critical_difference_diagram(
     dict[str, list[matplotlib.Artist]]
         Lists of Artists created.
 
+    Raises
+    ------
+    ValueError
+        If ``sig_matrix`` only compares groups with a control, as returned by
+        ``posthoc_dunnett``, ``posthoc_steel`` and ``posthoc_demsar``. Crossbars
+        cannot show that two groups were not compared.
+
     Examples
     --------
     See the :doc:`/tutorial`.
@@ -533,6 +541,14 @@ def critical_difference_diagram(
 
     .. [2] https://mirkobunse.github.io/CriticalDifferenceDiagrams.jl/stable/
     """
+    not_compared = np.triu(sig_matrix.isna().to_numpy(), 1).any()
+    if "control" in sig_matrix.attrs and not_compared:
+        raise ValueError(
+            "Crossbars need p-values for all pairs of groups, but these only compare groups "
+            f"with the control {sig_matrix.attrs['control']!r}. Use a test that compares all "
+            "pairs, or `sign_table` to show the significance against the control."
+        )
+
     if hue is not None:
         hue = Series(hue)
         if set(hue.index) != set(Series(ranks).index):
