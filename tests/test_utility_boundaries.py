@@ -203,6 +203,32 @@ def test_compact_letters_accept_a_control_and_a_single_treatment(function, optio
 
 
 @pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
+@pytest.mark.parametrize("groups", [["a", "b", "c"], [0, 1, 2]], ids=["names", "numbers"])
+def test_cd_diagram_rejects_comparisons_with_a_control(function, options, groups, axes):
+    p_values = control_comparison(function, options, groups)
+    ranks = dict(zip(groups, [1.0, 2.0, 3.0]))
+    with pytest.raises(ValueError, match=f"control {groups[0]!r}.*sign_table"):
+        sp.critical_difference_diagram(ranks, p_values, ax=axes)
+    assert not axes.lines and not axes.texts
+
+
+@pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
+@pytest.mark.parametrize(("alpha", "crossbars"), [(0.0, 1), (1.1, 0)])
+def test_cd_diagram_accepts_a_control_and_a_single_treatment(
+    function, options, alpha, crossbars, axes
+):
+    p_values = control_comparison(function, options, ["a", "b"])
+    artists = sp.critical_difference_diagram({"a": 1.0, "b": 2.0}, p_values, alpha=alpha, ax=axes)
+    assert len(artists["crossbars"]) == crossbars
+
+
+def test_cd_diagram_joins_groups_with_an_undefined_p_value(axes):
+    p_values = pd.DataFrame([[1, np.nan, 0.01], [np.nan, 1, 0.01], [0.01, 0.01, 1]])
+    artists = sp.critical_difference_diagram({0: 1.0, 1: 1.5, 2: 3.0}, p_values, ax=axes)
+    assert [line.get_xdata().tolist() for (line,) in artists["crossbars"]] == [[1.0, 1.5]]
+
+
+@pytest.mark.parametrize(("function", "options"), CONTROL_TESTS)
 def test_sign_table_leaves_pairs_without_the_control_blank(function, options):
     table = sp.sign_table(control_comparison(function, options, ["a", "b", "c"]))
     assert table.loc["b", "c"] == table.loc["c", "b"] == ""
