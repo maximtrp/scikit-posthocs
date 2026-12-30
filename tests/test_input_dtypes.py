@@ -58,6 +58,20 @@ def assert_same_result(function, kwargs, data, reference, **columns):
     np.testing.assert_allclose(results[0], results[1], rtol=1e-9, atol=1e-13, equal_nan=True)
 
 
+@pytest.mark.parametrize(
+    "function", [sp.posthoc_ttest, sp.posthoc_scheffe, sp.posthoc_games_howell]
+)
+@pytest.mark.parametrize(
+    "dtype,offset", [("float16", 2**10), ("float32", 2**23), ("Float32", 2**23)]
+)
+def test_low_precision_samples_preserve_group_mean_differences(function, dtype, offset):
+    samples = [[0] * 15 + [1], [0] * 9 + [1] * 7]
+    data = long_frame(samples, dtype=dtype)
+    data["value"] += offset
+
+    assert_same_result(function, {}, data, long_frame(samples), val_col="value", group_col="group")
+
+
 @pytest.mark.parametrize("function,kwargs", INDEPENDENT_POSTHOCS + OMNIBUS)
 @pytest.mark.parametrize("convert", [int, float, Decimal])
 def test_numbers_stored_as_objects_match_floats(function, kwargs, convert):

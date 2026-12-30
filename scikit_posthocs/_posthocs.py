@@ -24,10 +24,13 @@ def __numeric_array(values: Series) -> np.ndarray:
     return values.to_numpy(dtype=dtype, na_value=np.nan)
 
 
-def __as_numeric(values: Series) -> Series:
-    """Store numbers held as objects or booleans in a dtype that supports arithmetic."""
+def __as_numeric(values: Series, *, widen_floats: bool = True) -> Series:
+    """Prepare numeric observations for arithmetic without rounding integer values."""
     if values.dtype == object and infer_dtype(values, skipna=True) in _NUMERIC_OBJECTS:
         values = to_numeric(values.where(values.notna(), np.nan))
+    if widen_floats and values.dtype.kind == "f" and values.dtype.itemsize < 8:
+        # A group mean can round to a sample value even when every observation is exact.
+        return values.astype(float)
     if values.dtype.kind == "b":
         return values.astype("int64" if isinstance(values.dtype, np.dtype) else "Int64")
     return values
@@ -300,7 +303,7 @@ def __convert_to_block_df(
             value_name=new_y_col,
         )
 
-    x[new_y_col] = __as_numeric(x[new_y_col])
+    x[new_y_col] = __as_numeric(x[new_y_col], widen_floats=False)
     return x, new_y_col, new_group_col, new_block_col, new_block_id_col
 
 
